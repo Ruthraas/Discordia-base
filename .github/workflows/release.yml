@@ -1,0 +1,37 @@
+name: Publicar Discordia
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-release:
+    runs-on: windows-latest
+    steps:
+      - name: Baixar o código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Gerar instalador e metadados de atualização
+        run: npm run dist
+
+      - name: Criar GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = Get-ChildItem -LiteralPath release -File | Where-Object { $_.Name -eq 'latest.yml' -or $_.Extension -in '.exe', '.blockmap' }
+          if (-not $assets) { throw 'Nenhum arquivo de publicação foi gerado.' }
+          gh release create $env:GITHUB_REF_NAME $assets.FullName --title "Discordia $env:GITHUB_REF_NAME" --generate-notes

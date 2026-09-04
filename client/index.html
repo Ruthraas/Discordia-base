@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; connect-src 'self' http: ws:; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Discordia</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <section id="splash-view" class="splash-view">
+      <div class="splash-center">
+        <div class="splash-mark"><span>D</span><i></i></div>
+        <p class="splash-name">DISCORDIA</p>
+        <p class="splash-phrase">Seu grupo. Sua tela. Só vocês.</p>
+      </div>
+      <span class="splash-version">PRIVATE NETWORK / 0.3</span>
+    </section>
+
+    <section id="auth-view" class="auth-view hidden">
+      <header class="auth-header window-drag">
+        <div class="brand"><span class="brand-mark">D</span><span>DISCORDIA</span></div>
+        <div class="auth-header-actions">
+          <button class="update-button" data-update-action type="button">VERSÃO 0.3.0</button>
+          <div class="network-pill"><i></i> RADMIN NETWORK</div>
+        </div>
+      </header>
+
+      <main class="auth-layout">
+        <section class="auth-intro">
+          <p class="eyebrow">PRIVATE SCREEN SHARING / 001</p>
+          <h1>Entre amigos,<br /><span>a tela fala.</span></h1>
+          <p class="intro-copy">Um espaço privado para entrar, transmitir e assistir. Sem chamada, sem ruído, sem gente de fora.</p>
+          <div class="intro-meta">
+            <span>SEM E-MAIL</span><i></i><span>SEM CÂMERA</span><i></i><span>REDE PRIVADA</span>
+          </div>
+        </section>
+
+        <section class="auth-panel">
+          <div class="panel-heading">
+            <p class="eyebrow">CONEXÃO PRIVADA</p>
+            <h2 id="auth-panel-title">Como você quer entrar?</h2>
+            <p id="auth-panel-copy">Escolha uma opção. Qualquer pessoa da rede Radmin pode hospedar.</p>
+          </div>
+
+          <div id="connection-choice" class="connection-choice">
+            <button id="join-mode-button" class="connection-mode" type="button">
+              <span class="mode-icon join-icon"><i></i></span>
+              <span><strong>ENTRAR EM UM SERVIDOR</strong><small>Digite o IP Radmin do anfitrião</small></span>
+              <b>→</b>
+            </button>
+            <button id="host-server-button" class="connection-mode featured" type="button">
+              <span class="mode-icon host-icon"><i></i></span>
+              <span><strong>HOSPEDAR NESTE PC</strong><small>Use seu IP Radmin e convide seus amigos</small></span>
+              <b>→</b>
+            </button>
+          </div>
+          <p id="connection-error" class="form-error connection-error" aria-live="polite"></p>
+
+          <div id="auth-credentials" class="auth-credentials hidden">
+            <button id="mode-back-button" class="mode-back text-button" type="button">← TROCAR MODO</button>
+
+            <div id="host-status-card" class="host-status-card hidden">
+              <span><i></i><span><strong>SERVIDOR ONLINE</strong><small id="host-address"></small></span></span>
+              <button id="copy-host-ip-button" class="text-button" type="button">COPIAR IP</button>
+            </div>
+
+            <div class="auth-tabs" role="tablist">
+              <button id="login-tab" class="tab active" type="button">ENTRAR</button>
+              <button id="register-tab" class="tab" type="button">CRIAR CONTA</button>
+            </div>
+
+            <form id="auth-form">
+              <label for="username">NOME DE USUÁRIO</label>
+              <input id="username" name="username" autocomplete="username" minlength="3" maxlength="24" placeholder="seu_usuario" required />
+
+              <label for="password">SENHA</label>
+              <input id="password" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" placeholder="••••••••" required />
+
+              <label for="server-url">IP DO ANFITRIÃO NO RADMIN</label>
+              <div class="ip-field">
+                <span class="ip-status-dot"></span>
+                <input id="server-url" name="server-url" type="text" inputmode="decimal" spellcheck="false" placeholder="26.123.45.67" required />
+                <span class="port-suffix">:3210</span>
+              </div>
+              <div class="field-help">
+                <span id="radmin-status">Todos precisam estar na mesma rede Radmin VPN.</span>
+                <button id="local-ip-button" class="text-button" type="button">USAR LOCALHOST</button>
+              </div>
+
+              <p id="auth-error" class="form-error" aria-live="polite"></p>
+              <button id="auth-submit" class="primary full" type="submit">ENTRAR</button>
+            </form>
+          </div>
+        </section>
+      </main>
+
+      <footer class="auth-footer">
+        <span>© DISCORDIA</span>
+        <span>CONEXÃO DIRETA / RADMIN VPN</span>
+      </footer>
+    </section>
+
+    <section id="app-view" class="app-shell hidden">
+      <aside class="sidebar">
+        <header class="sidebar-header window-drag">
+          <div class="brand"><span class="brand-mark">D</span><span>DISCORDIA</span></div>
+        </header>
+
+        <div class="sidebar-title-row">
+          <span>GRUPOS</span>
+          <button id="new-group-button" class="icon-button" title="Criar ou entrar em um grupo">+</button>
+        </div>
+        <nav id="group-list" class="group-list"></nav>
+
+        <footer class="profile-card">
+          <span id="profile-avatar" class="avatar"></span>
+          <div class="profile-copy">
+            <strong id="profile-name"></strong>
+            <span><i></i> ONLINE</span>
+          </div>
+          <button id="logout-button" class="icon-button logout-icon" title="Sair">↗</button>
+        </footer>
+      </aside>
+
+      <main class="main-panel">
+        <header class="topbar window-drag">
+          <div>
+            <p class="eyebrow">ESPAÇO PRIVADO</p>
+            <h1 id="group-title">Selecione um grupo</h1>
+            <p id="group-subtitle">Crie um grupo ou entre usando um convite.</p>
+          </div>
+          <div class="topbar-actions">
+            <button id="connection-status" class="connection-pill" type="button" title="Estado da conexão"><i></i><span>CONECTANDO</span></button>
+            <button class="update-button" data-update-action type="button">VERSÃO 0.3.0</button>
+            <button id="copy-invite-button" class="secondary hidden" type="button">COPIAR CONVITE</button>
+          </div>
+        </header>
+
+        <div id="empty-state" class="empty-state">
+          <div class="empty-screen"><i></i></div>
+          <p class="eyebrow">NENHUM GRUPO SELECIONADO</p>
+          <h2>Comece pelo seu círculo.</h2>
+          <p>Crie um grupo privado ou use o código enviado por um amigo.</p>
+          <button id="empty-create-button" class="primary" type="button">CRIAR OU ENTRAR</button>
+        </div>
+
+        <div id="room-view" class="room-view hidden">
+          <section class="stage-card">
+            <div id="video-placeholder" class="video-placeholder">
+              <span class="screen-outline"><i></i></span>
+              <p class="eyebrow">PALCO VAZIO</p>
+              <h2>Nenhuma transmissão selecionada</h2>
+              <p>Escolha alguém que esteja compartilhando uma tela.</p>
+            </div>
+            <video id="remote-video" class="remote-video hidden" autoplay playsinline></video>
+            <div id="stream-label" class="stream-label hidden"></div>
+          </section>
+
+          <aside class="people-panel">
+            <div class="people-header">
+              <h2>PESSOAS</h2>
+              <span id="online-count" class="count-badge">0</span>
+            </div>
+            <div id="participant-list" class="participant-list"></div>
+          </aside>
+        </div>
+
+        <footer id="share-bar" class="share-bar hidden">
+          <div class="share-status">
+            <span id="share-dot" class="status-dot"></span>
+            <div><strong id="share-title">Você não está transmitindo</strong><span id="share-detail">Janela específica ou tela inteira</span></div>
+          </div>
+          <button id="share-button" class="primary" type="button">COMPARTILHAR TELA</button>
+        </footer>
+      </main>
+    </section>
+
+    <div id="group-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card">
+        <button class="modal-close" data-close-modal="group-modal" type="button">×</button>
+        <p class="eyebrow">ACESSO RESTRITO</p>
+        <h2>Grupos privados.</h2>
+        <p class="muted">Crie um espaço novo ou use o convite de um amigo.</p>
+        <form id="create-group-form" class="modal-section">
+          <label for="group-name">NOME DO NOVO GRUPO</label>
+          <div class="inline-form">
+            <input id="group-name" maxlength="40" placeholder="Ex.: Madrugada" required />
+            <button class="primary" type="submit">CRIAR</button>
+          </div>
+        </form>
+        <div class="divider"><span>OU</span></div>
+        <form id="join-group-form" class="modal-section">
+          <label for="invite-code">CÓDIGO DE CONVITE</label>
+          <div class="inline-form">
+            <input id="invite-code" maxlength="10" placeholder="A1B2C3D4E5" required />
+            <button class="secondary" type="submit">ENTRAR</button>
+          </div>
+        </form>
+        <p id="group-error" class="form-error" aria-live="polite"></p>
+      </div>
+    </div>
+
+    <div id="source-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card source-modal-card">
+        <button class="modal-close" data-close-modal="source-modal" type="button">×</button>
+        <p class="eyebrow">NOVA TRANSMISSÃO</p>
+        <h2>O que vai para o palco?</h2>
+        <div class="source-tabs">
+          <button class="source-tab active" data-source-kind="screen" type="button">TELA INTEIRA</button>
+          <button class="source-tab" data-source-kind="window" type="button">JANELAS</button>
+        </div>
+        <div id="source-grid" class="source-grid"></div>
+        <p id="source-error" class="form-error" aria-live="polite"></p>
+        <footer class="source-footer">
+          <div><span>FONTE SELECIONADA</span><strong id="selected-source-name">Escolha uma tela ou janela</strong></div>
+          <button id="confirm-share-button" class="primary" type="button" disabled>INICIAR TRANSMISSÃO</button>
+        </footer>
+      </div>
+    </div>
+
+    <div id="toast" class="toast hidden" aria-live="polite"></div>
+    <script src="network-address.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
