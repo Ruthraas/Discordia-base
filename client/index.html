@@ -17,14 +17,14 @@
         <p class="splash-name">DISCORDIA</p>
         <p class="splash-phrase">Seu grupo. Sua tela. Só vocês.</p>
       </div>
-      <span class="splash-version">PRIVATE NETWORK / 0.4</span>
+      <span class="splash-version">PRIVATE NETWORK / 0.5</span>
     </section>
 
     <section id="auth-view" class="auth-view hidden">
       <header class="auth-header window-drag">
         <div class="brand"><span class="brand-mark">D</span><span>DISCORDIA</span></div>
         <div class="auth-header-actions">
-          <button class="update-button" data-update-action type="button">VERSÃO 0.4.1</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.5.0</button>
           <div class="network-pill"><i></i> RADMIN NETWORK</div>
         </div>
       </header>
@@ -90,6 +90,8 @@
                 <span id="radmin-status">Todos precisam estar na mesma rede Radmin VPN.</span>
                 <button id="local-ip-button" class="text-button" type="button">USAR LOCALHOST</button>
               </div>
+              <div id="recent-servers" class="recent-servers hidden"></div>
+              <div id="smart-invite-notice" class="smart-invite-notice hidden"><i></i><span>Convite inteligente detectado. Entre ou crie sua conta para acessar o grupo automaticamente.</span></div>
 
               <p id="auth-error" class="form-error" aria-live="polite"></p>
               <button id="auth-submit" class="primary full" type="submit">ENTRAR</button>
@@ -114,7 +116,8 @@
         </div>
         <div class="header-actions">
           <button id="connection-status" class="connection-pill" type="button" title="Estado da conexão"><i></i><span>CONECTANDO</span></button>
-          <button class="update-button" data-update-action type="button">VERSÃO 0.4.1</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.5.0</button>
+          <button id="diagnostics-button" class="header-icon-button" type="button" title="Diagnóstico de conexão" aria-label="Diagnóstico de conexão">⌁</button>
           <button id="settings-button" class="header-icon-button" type="button" title="Personalizar aparência" aria-label="Personalizar aparência">✦</button>
           <button id="compact-sidebar-button" class="header-icon-button" type="button" title="Recolher barra de espaços" aria-label="Recolher barra de espaços">◧</button>
           <div class="profile-card compact">
@@ -157,6 +160,7 @@
             <div class="view-controls" role="group" aria-label="Modo de visualização">
               <button id="focus-view-button" class="view-button active" type="button" title="Uma tela em destaque"><span>▣</span> FOCO</button>
               <button id="grid-view-button" class="view-button" type="button" title="Assistir várias telas"><span>⊞</span> MULTITELAS</button>
+              <select id="layout-size" class="layout-size" title="Quantidade de telas no palco" aria-label="Quantidade de telas"><option value="0">AUTO</option><option value="2">2</option><option value="4">4</option><option value="6">6</option></select>
             </div>
           </section>
 
@@ -183,12 +187,14 @@
           </div>
 
           <footer id="share-bar" class="share-bar">
+            <button id="revoke-collaboration" class="danger-outline hidden" type="button" title="Revogar gravação e controle · Ctrl+Shift+X">ENCERRAR PERMISSÕES</button>
             <div class="share-status">
               <span id="share-dot" class="status-dot"></span>
               <div><strong id="share-title">Seu palco está livre</strong><span id="share-detail">Escolha tela, áudio e qualidade antes de transmitir</span></div>
             </div>
-            <div id="share-metrics" class="share-metrics hidden"><span id="share-quality-label"></span><span id="share-audio-label"></span></div>
+            <div id="share-metrics" class="share-metrics hidden"><span id="share-quality-label"></span><span id="share-audio-label"></span><span id="network-quality-label">REDE · ANALISANDO</span></div>
             <button id="share-button" class="primary broadcast-button" type="button"><span>●</span> COMPARTILHAR TELA</button>
+            <button id="preview-button" class="quiet-button hidden" type="button">PRÉVIA</button>
           </footer>
         </div>
       </main>
@@ -215,6 +221,7 @@
             <button class="secondary" type="submit">ENTRAR</button>
           </div>
         </form>
+        <p id="join-server-hint" class="server-hint"></p>
         <p id="group-error" class="form-error" aria-live="polite"></p>
       </div>
     </div>
@@ -248,6 +255,7 @@
           </label>
         </section>
         <p id="source-error" class="form-error" aria-live="polite"></p>
+        <button id="preflight-button" class="quiet-button" type="button">TESTAR CONEXÃO ANTES DE TRANSMITIR</button>
         <footer class="source-footer">
           <div><span>FONTE SELECIONADA</span><strong id="selected-source-name">Escolha uma tela ou janela</strong></div>
           <button id="confirm-share-button" class="primary" type="button" disabled>INICIAR TRANSMISSÃO</button>
@@ -267,6 +275,19 @@
             <button class="primary" type="submit">SALVAR</button>
           </div>
         </form>
+        <section class="invite-security">
+          <div class="section-heading"><div><strong>Convite inteligente</strong><span id="invite-usage-label">Sem expiração ou limite</span></div><button id="show-invite-qr-button" class="quiet-button" type="button">QR CODE</button></div>
+          <img id="invite-qr-image" class="invite-qr hidden" alt="QR Code do convite" />
+          <div class="invite-policy">
+            <label>VALIDADE<select id="invite-expiry"><option value="">SEM EXPIRAÇÃO</option><option value="1">1 HORA</option><option value="24">24 HORAS</option><option value="168">7 DIAS</option><option value="720">30 DIAS</option></select></label>
+            <label>LIMITE DE USOS<input id="invite-max-uses" type="number" min="1" max="10000" placeholder="SEM LIMITE" /></label>
+          </div>
+          <button id="renew-invite-button" class="secondary full" type="button">REVOGAR E GERAR NOVO CONVITE</button>
+        </section>
+        <section class="member-management">
+          <div class="section-heading"><div><strong>Integrantes</strong><span>Remova ou bloqueie o acesso ao espaço.</span></div></div>
+          <div id="manage-member-list" class="manage-member-list"></div>
+        </section>
         <div class="danger-zone">
           <div><strong>Apagar este grupo</strong><span>Remove o espaço para todos os integrantes.</span></div>
           <button id="delete-group-button" class="danger-outline" type="button">APAGAR</button>
@@ -287,12 +308,36 @@
           <label>FUNDO <span><input id="base-color" type="color" value="#0d0d0f" /><b id="base-value">#0D0D0F</b></span></label>
         </div>
         <label class="grain-setting" for="grain-intensity"><span><strong>GRANULAÇÃO</strong><b id="grain-value">18%</b></span><input id="grain-intensity" type="range" min="0" max="70" value="18" /></label>
+        <label class="audio-setting notification-setting" for="desktop-notifications">
+          <span class="setting-icon">•</span><span><strong>Notificações discretas</strong><small>Avisar quando alguém começar a transmitir</small></span>
+          <input id="desktop-notifications" type="checkbox" /><i class="toggle"></i>
+        </label>
+        <div class="shortcut-guide"><strong>ATALHOS GLOBAIS</strong><span>Ctrl + Shift + S · transmitir</span><span>Ctrl + Shift + M · silenciar</span><span>Ctrl + Shift + D · diagnóstico</span><span>Ctrl + Shift + X · encerrar permissões</span></div>
         <footer class="settings-footer"><button id="reset-theme-button" class="quiet-button" type="button">RESTAURAR</button><button class="primary" data-close-modal="settings-modal" type="button">PRONTO</button></footer>
+      </div>
+    </div>
+
+    <div id="diagnostics-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card diagnostics-modal-card">
+        <button class="modal-close" data-close-modal="diagnostics-modal" type="button">×</button>
+        <p class="eyebrow">SAÚDE DA REDE</p>
+        <h2>Diagnóstico.</h2>
+        <p class="muted">Mede o caminho até o anfitrião e resume as conexões WebRTC ativas.</p>
+        <div class="diagnostic-grid">
+          <div><span>SERVIDOR</span><strong id="diagnostic-server">—</strong></div>
+          <div><span>LATÊNCIA</span><strong id="diagnostic-ping">—</strong></div>
+          <div><span>OSCILAÇÃO</span><strong id="diagnostic-jitter">—</strong></div>
+          <div><span>FALHAS NO TESTE</span><strong id="diagnostic-loss">—</strong></div>
+        </div>
+        <p id="diagnostic-summary" class="diagnostic-summary">Clique em testar para medir sua conexão.</p>
+        <pre id="diagnostic-details" class="diagnostic-details"></pre>
+        <footer class="settings-footer"><button id="export-diagnostics-button" class="quiet-button" type="button">EXPORTAR</button><button id="run-diagnostics-button" class="primary" type="button">TESTAR AGORA</button></footer>
       </div>
     </div>
 
     <div id="toast" class="toast hidden" aria-live="polite"></div>
     <script src="network-address.js"></script>
+    <script src="advanced.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

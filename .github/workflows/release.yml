@@ -24,6 +24,12 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Testar servidor e permissões
+        run: npm test
+
+      - name: Testar colaboração em duas janelas
+        run: npm run test:collaboration
+
       - name: Gerar instalador e metadados de atualização
         run: npm run dist
 
@@ -32,6 +38,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $assets = Get-ChildItem -LiteralPath release -File | Where-Object { $_.Name -eq 'latest.yml' -or $_.Extension -in '.exe', '.blockmap' }
-          if (-not $assets) { throw 'Nenhum arquivo de publicação foi gerado.' }
-          gh release create $env:GITHUB_REF_NAME $assets.FullName --title "Discordia $env:GITHUB_REF_NAME" --generate-notes
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'A tag não corresponde à versão do pacote.' }
+          $assets = @("release/Discordia-Setup-$version.exe", "release/Discordia-Setup-$version.exe.blockmap", "release/latest.yml")
+          foreach ($asset in $assets) { if (-not (Test-Path -LiteralPath $asset)) { throw "Arquivo ausente: $asset" } }
+          $notes = "docs/releases/$version.md"
+          if (Test-Path -LiteralPath $notes) {
+            gh release create $env:GITHUB_REF_NAME @assets --title "Discordia $env:GITHUB_REF_NAME" --notes-file $notes --latest
+          } else {
+            gh release create $env:GITHUB_REF_NAME @assets --title "Discordia $env:GITHUB_REF_NAME" --generate-notes --latest
+          }

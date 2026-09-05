@@ -28,5 +28,8 @@ test('servidor embutido responde pelo IP Radmin real', async (context) => {
   assert.equal(result.ip, radminIp);
   const response = await fetch(`http://${result.ip}:${result.port}/api/health`);
   assert.equal(response.ok, true);
-  assert.deepEqual(await response.json(), { ok: true, name: 'Discordia' });
+  const health = await response.json();
+  assert.equal(health.ok, true);
+  assert.equal(health.name, 'Discordia');
+  assert.equal(Number.isFinite(health.serverTime), true);
 });

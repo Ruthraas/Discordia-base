@@ -1,4 +1,5 @@
 const { serverUrlFromRadminIp, serverIpForDisplay } = window.DiscordiaNetwork;
+const { buildSmartInvite, chooseAdaptiveTier, parseSmartInvite, summarizeLatency } = window.DiscordiaAdvanced;
 
 const QUALITY_PRESETS = {
   auto: { label: 'Automática', badge: 'AUTO', description: 'Ajusta conforme sua conexão', width: 1920, height: 1080, fps: 60, bitrate: 9_000_000, degradation: 'balanced' },
@@ -29,6 +30,8 @@ const elements = {
   serverUrl: document.querySelector('#server-url'),
   radminStatus: document.querySelector('#radmin-status'),
   localIpButton: document.querySelector('#local-ip-button'),
+  recentServers: document.querySelector('#recent-servers'),
+  smartInviteNotice: document.querySelector('#smart-invite-notice'),
   hostServerButton: document.querySelector('#host-server-button'),
   hostStatusCard: document.querySelector('#host-status-card'),
   hostAddress: document.querySelector('#host-address'),
@@ -43,6 +46,7 @@ const elements = {
   groupTitle: document.querySelector('#group-title'),
   groupSubtitle: document.querySelector('#group-subtitle'),
   connectionStatus: document.querySelector('#connection-status'),
+  diagnosticsButton: document.querySelector('#diagnostics-button'),
   updateButtons: document.querySelectorAll('[data-update-action]'),
   copyInviteButton: document.querySelector('#copy-invite-button'),
   manageGroupButton: document.querySelector('#manage-group-button'),
@@ -55,6 +59,7 @@ const elements = {
   liveCount: document.querySelector('#live-count'),
   focusViewButton: document.querySelector('#focus-view-button'),
   gridViewButton: document.querySelector('#grid-view-button'),
+  layoutSize: document.querySelector('#layout-size'),
   streamGrid: document.querySelector('#stream-grid'),
   minimizedStreams: document.querySelector('#minimized-streams'),
   shareButton: document.querySelector('#share-button'),
@@ -64,6 +69,7 @@ const elements = {
   shareMetrics: document.querySelector('#share-metrics'),
   shareQualityLabel: document.querySelector('#share-quality-label'),
   shareAudioLabel: document.querySelector('#share-audio-label'),
+  networkQualityLabel: document.querySelector('#network-quality-label'),
   videoPlaceholder: document.querySelector('#video-placeholder'),
   groupModal: document.querySelector('#group-modal'),
   createGroupForm: document.querySelector('#create-group-form'),
@@ -71,6 +77,7 @@ const elements = {
   joinGroupForm: document.querySelector('#join-group-form'),
   inviteCode: document.querySelector('#invite-code'),
   groupError: document.querySelector('#group-error'),
+  joinServerHint: document.querySelector('#join-server-hint'),
   sourceModal: document.querySelector('#source-modal'),
   sourceGrid: document.querySelector('#source-grid'),
   sourceError: document.querySelector('#source-error'),
@@ -82,6 +89,13 @@ const elements = {
   manageGroupModal: document.querySelector('#manage-group-modal'),
   editGroupForm: document.querySelector('#edit-group-form'),
   editGroupName: document.querySelector('#edit-group-name'),
+  inviteUsageLabel: document.querySelector('#invite-usage-label'),
+  inviteExpiry: document.querySelector('#invite-expiry'),
+  inviteMaxUses: document.querySelector('#invite-max-uses'),
+  renewInviteButton: document.querySelector('#renew-invite-button'),
+  showInviteQrButton: document.querySelector('#show-invite-qr-button'),
+  inviteQrImage: document.querySelector('#invite-qr-image'),
+  manageMemberList: document.querySelector('#manage-member-list'),
   deleteGroupButton: document.querySelector('#delete-group-button'),
   manageGroupError: document.querySelector('#manage-group-error'),
   settingsButton: document.querySelector('#settings-button'),
@@ -93,7 +107,17 @@ const elements = {
   baseValue: document.querySelector('#base-value'),
   grainIntensity: document.querySelector('#grain-intensity'),
   grainValue: document.querySelector('#grain-value'),
+  desktopNotifications: document.querySelector('#desktop-notifications'),
   resetThemeButton: document.querySelector('#reset-theme-button'),
+  diagnosticsModal: document.querySelector('#diagnostics-modal'),
+  diagnosticServer: document.querySelector('#diagnostic-server'),
+  diagnosticPing: document.querySelector('#diagnostic-ping'),
+  diagnosticJitter: document.querySelector('#diagnostic-jitter'),
+  diagnosticLoss: document.querySelector('#diagnostic-loss'),
+  diagnosticSummary: document.querySelector('#diagnostic-summary'),
+  diagnosticDetails: document.querySelector('#diagnostic-details'),
+  runDiagnosticsButton: document.querySelector('#run-diagnostics-button'),
+  exportDiagnosticsButton: document.querySelector('#export-diagnostics-button'),
   toast: document.querySelector('#toast')
 };
 
@@ -119,6 +143,7 @@ const state = {
   selectedQuality: 'auto',
   localStream: null,
   selectedSourceName: '',
+  selectedSourceKind: '',
   sharingAudio: false,
   publisherConnections: new Map(),
   viewerConnections: new Map(),
@@ -127,7 +152,27 @@ const state = {
   minimizedIds: new Set(),
   focusedId: null,
   viewMode: 'focus',
-  updateStatus: { state: 'idle', currentVersion: '0.4.1' }
+  gridLimit: 0,
+  streamAudio: new Map(),
+  mutedAll: false,
+  recorders: new Map(),
+  pendingRecordingIds: new Map(),
+  pendingControls: new Map(),
+  recordingViewers: new Set(),
+  annotationTargets: new Set(),
+  annotationHistory: new Map(),
+  remoteCursors: new Map(),
+  controllingId: null,
+  authorizedControllers: new Set(),
+  pendingInvite: null,
+  previousSharingIds: new Set(),
+  notificationsEnabled: localStorage.getItem('discordia-notifications') === 'true',
+  localPreview: false,
+  streamStats: new Map(),
+  diagnostics: null,
+  adaptiveTimer: null,
+  effectiveQualityLabel: '',
+  updateStatus: { state: 'idle', currentVersion: '0.5.0' }
 };
 
 function showAuthCredentials(mode) {
@@ -144,6 +189,7 @@ function showAuthCredentials(mode) {
   elements.authPanelCopy.textContent = mode === 'host'
     ? 'Agora entre na sua conta ou crie a primeira conta deste servidor.'
     : 'Use sua conta e o IP Radmin enviado pelo anfitrião.';
+  renderRecentServers();
   setTimeout(() => (mode === 'host' ? elements.username : elements.serverUrl).focus(), 40);
 }
 
@@ -200,8 +246,10 @@ async function submitAuth(event) {
     state.token = data.token;
     state.user = data.user;
     state.groups = data.groups || [];
+    rememberServer(serverIpForDisplay(state.serverUrl));
     persistSession();
     await enterApplication();
+    await joinPendingInvite();
   } catch (error) {
     elements.authError.textContent = connectionFriendlyError(error);
   } finally {
@@ -241,6 +289,7 @@ async function restoreSession() {
   try {
     const saved = JSON.parse(localStorage.getItem('discordia-session'));
     if (!saved?.token || !saved?.user || !saved?.serverUrl) return;
+    if (state.pendingInvite && serverIpForDisplay(saved.serverUrl) !== state.pendingInvite.host) return;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 1_500);
     const response = await fetch(`${saved.serverUrl}/api/groups`, {
@@ -256,6 +305,7 @@ async function restoreSession() {
     elements.serverUrl.value = serverIpForDisplay(saved.serverUrl);
     state.groups = data.groups || [];
     await enterApplication();
+    await joinPendingInvite();
   } catch {
     localStorage.removeItem('discordia-session');
     state.token = null;
@@ -351,12 +401,14 @@ function selectGroup(group) {
   stopWatching();
   state.activeGroup = group;
   state.participants = [];
+  state.previousSharingIds.clear();
+  state.annotationHistory.clear();
   renderGroups();
   renderParticipants();
   elements.groupTitle.textContent = group.name;
   elements.groupSubtitle.textContent = `CONVITE ${group.inviteCode}`;
   elements.copyInviteButton.classList.remove('hidden');
-  elements.manageGroupButton.classList.toggle('hidden', group.ownerId !== state.user.id);
+  elements.manageGroupButton.classList.toggle('hidden', !isGroupAdministrator(group));
   elements.emptyState.classList.add('hidden');
   elements.roomView.classList.remove('hidden');
   sendSocket({ type: 'join-group', groupId: group.id });
@@ -395,23 +447,165 @@ async function joinGroup(event) {
   event.preventDefault();
   elements.groupError.textContent = '';
   try {
-    const data = await api('/api/groups/join', { method: 'POST', body: JSON.stringify({ inviteCode: elements.inviteCode.value }) });
-    if (!state.groups.some((group) => group.id === data.group.id)) state.groups.push(data.group);
+    const smartInvite = parseSmartInvite(elements.inviteCode.value);
+    if (smartInvite && smartInvite.host !== serverIpForDisplay(state.serverUrl)) {
+      closeModal(elements.groupModal);
+      prepareSmartInvite(elements.inviteCode.value);
+      return;
+    }
+    const group = await joinGroupByCode(smartInvite?.code || elements.inviteCode.value);
+    state.pendingInvite = null;
     elements.inviteCode.value = '';
     closeModal(elements.groupModal);
-    renderGroups();
-    selectGroup(data.group);
+    selectGroup(group);
   } catch (error) {
     elements.groupError.textContent = error.message;
   }
 }
 
 function openManageGroup() {
-  if (!state.activeGroup || state.activeGroup.ownerId !== state.user.id) return;
+  if (!isGroupAdministrator(state.activeGroup)) return;
+  elements.deleteGroupButton.closest('.danger-zone').classList.toggle('hidden', state.activeGroup.ownerId !== state.user.id);
   elements.editGroupName.value = state.activeGroup.name;
   elements.manageGroupError.textContent = '';
+  elements.inviteExpiry.value = '';
+  elements.inviteMaxUses.value = '';
+  elements.inviteQrImage.classList.add('hidden');
+  updateInviteUsage();
+  loadGroupMembers();
   openModal(elements.manageGroupModal);
   setTimeout(() => elements.editGroupName.select(), 30);
+}
+
+function updateInviteUsage() {
+  const group = state.activeGroup;
+  if (!group) return;
+  const pieces = [];
+  if (group.inviteExpiresAt) pieces.push(`expira ${new Date(group.inviteExpiresAt).toLocaleString('pt-BR')}`);
+  if (group.inviteMaxUses) pieces.push(`${group.inviteUseCount || 0}/${group.inviteMaxUses} usos`);
+  elements.inviteUsageLabel.textContent = pieces.length ? pieces.join(' · ') : 'Sem expiração ou limite';
+}
+
+async function renewInvite() {
+  if (!state.activeGroup) return;
+  if (!window.confirm('O código atual deixará de funcionar. Gerar um novo convite?')) return;
+  elements.renewInviteButton.disabled = true;
+  try {
+    const data = await api(`/api/groups/${state.activeGroup.id}/invite`, {
+      method: 'POST',
+      body: JSON.stringify({
+        expiresInHours: elements.inviteExpiry.value || null,
+        maxUses: elements.inviteMaxUses.value || null
+      })
+    });
+    applyGroupUpdate(data.group);
+    updateInviteUsage();
+    elements.inviteQrImage.classList.add('hidden');
+    await copyInvite();
+  } catch (error) {
+    elements.manageGroupError.textContent = error.message;
+  } finally {
+    elements.renewInviteButton.disabled = false;
+  }
+}
+
+async function showInviteQr() {
+  if (!state.activeGroup || !window.discordiaDesktop?.createInviteQr) return;
+  const link = buildSmartInvite(serverIpForDisplay(state.serverUrl), state.activeGroup.inviteCode);
+  const dataUrl = await window.discordiaDesktop.createInviteQr(link);
+  if (!dataUrl) return;
+  elements.inviteQrImage.src = dataUrl;
+  elements.inviteQrImage.classList.toggle('hidden');
+}
+
+async function loadGroupMembers() {
+  if (!state.activeGroup) return;
+  elements.manageMemberList.innerHTML = '<span class="muted">Carregando…</span>';
+  try {
+    const data = await api(`/api/groups/${state.activeGroup.id}/members`);
+    renderManagedMembers(data.members || [], data.banned || []);
+  } catch (error) {
+    elements.manageMemberList.textContent = error.message;
+  }
+}
+
+function renderManagedMembers(members, banned) {
+  elements.manageMemberList.replaceChildren();
+  for (const member of members) {
+    const row = managedMemberRow(member, false);
+    if (member.id !== state.user.id) {
+      const actions = row.querySelector('.member-actions');
+      actions.append(
+        memberAction('REMOVER', () => removeMember(member, false)),
+        memberAction('BLOQUEAR', () => removeMember(member, true), 'ban')
+      );
+      if (state.activeGroup.ownerId === state.user.id && member.id !== state.activeGroup.ownerId) {
+        const admin = state.activeGroup.adminIds?.includes(member.id);
+        actions.append(memberAction(admin ? 'RETIRAR ADMIN' : 'TORNAR ADMIN', () => changeAdministrator(member, !admin)));
+      }
+    }
+    elements.manageMemberList.append(row);
+  }
+  for (const member of banned) {
+    const row = managedMemberRow(member, true);
+    row.querySelector('.member-actions').append(memberAction('DESBLOQUEAR', () => unbanMember(member)));
+    elements.manageMemberList.append(row);
+  }
+}
+
+function managedMemberRow(member, banned) {
+  const row = document.createElement('div');
+  row.className = 'manage-member';
+  const avatar = document.createElement('span');
+  avatar.className = 'avatar';
+  avatar.textContent = member.username.slice(0, 1).toUpperCase();
+  const name = document.createElement('span');
+  name.textContent = member.username + (banned ? ' · bloqueado' : member.id === state.activeGroup.ownerId ? ' · proprietário' : state.activeGroup.adminIds?.includes(member.id) ? ' · admin' : '');
+  const actions = document.createElement('div');
+  actions.className = 'member-actions';
+  row.append(avatar, name, actions);
+  return row;
+}
+
+function memberAction(label, callback, className = '') {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = `quiet-button ${className}`;
+  button.textContent = label;
+  button.addEventListener('click', callback);
+  return button;
+}
+
+function isGroupAdministrator(group) {
+  return Boolean(group && state.user && (group.ownerId === state.user.id || group.adminIds?.includes(state.user.id)));
+}
+
+async function changeAdministrator(member, administrator) {
+  try {
+    const data = await api('/api/groups/' + state.activeGroup.id + '/members/' + member.id, {
+      method: 'PATCH', body: JSON.stringify({ action: 'role', administrator })
+    });
+    applyGroupUpdate(data.group);
+    await loadGroupMembers();
+  } catch (error) { elements.manageGroupError.textContent = error.message; }
+}
+
+async function removeMember(member, ban) {
+  if (!state.activeGroup || !window.confirm(`${ban ? 'Bloquear' : 'Remover'} ${member.username} deste grupo?`)) return;
+  try {
+    await api(`/api/groups/${state.activeGroup.id}/members/${member.id}`, { method: 'DELETE', body: JSON.stringify({ ban }) });
+    await loadGroupMembers();
+    showToast(`${member.username} foi ${ban ? 'bloqueado' : 'removido'}.`);
+  } catch (error) { elements.manageGroupError.textContent = error.message; }
+}
+
+async function unbanMember(member) {
+  if (!state.activeGroup) return;
+  try {
+    await api(`/api/groups/${state.activeGroup.id}/members/${member.id}`, { method: 'PATCH', body: JSON.stringify({ action: 'unban' }) });
+    await loadGroupMembers();
+    showToast(`${member.username} pode usar novos convites novamente.`);
+  } catch (error) { elements.manageGroupError.textContent = error.message; }
 }
 
 async function editGroup(event) {
@@ -453,20 +647,115 @@ function applyGroupUpdate(group) {
     state.activeGroup = group;
     elements.groupTitle.textContent = group.name;
     elements.groupSubtitle.textContent = `CONVITE ${group.inviteCode}`;
+    updateInviteUsage();
+    elements.manageGroupButton.classList.toggle('hidden', !isGroupAdministrator(group));
   }
   renderGroups();
 }
 
 async function copyInvite() {
   if (!state.activeGroup) return;
+  const host = serverIpForDisplay(state.serverUrl);
+  const link = buildSmartInvite(host, state.activeGroup.inviteCode);
+  const invite = link || state.activeGroup.inviteCode;
   try {
     const copied = window.discordiaDesktop?.copyText
-      ? await window.discordiaDesktop.copyText(state.activeGroup.inviteCode)
-      : await navigator.clipboard.writeText(state.activeGroup.inviteCode).then(() => true);
+      ? await window.discordiaDesktop.copyText(invite)
+      : await navigator.clipboard.writeText(invite).then(() => true);
     if (!copied) throw new Error('O clipboard não confirmou a cópia.');
-    showToast(`Convite ${state.activeGroup.inviteCode} copiado.`);
+    showToast('Convite inteligente copiado · IP e código incluídos.');
   } catch {
     showToast(`Não foi possível copiar. Código: ${state.activeGroup.inviteCode}`);
+  }
+}
+
+async function joinGroupByCode(inviteCode) {
+  const data = await api('/api/groups/join', { method: 'POST', body: JSON.stringify({ inviteCode }) });
+  if (!state.groups.some((group) => group.id === data.group.id)) state.groups.push(data.group);
+  else state.groups = state.groups.map((group) => group.id === data.group.id ? data.group : group);
+  renderGroups();
+  return data.group;
+}
+
+function prepareSmartInvite(value) {
+  const invitation = parseSmartInvite(value);
+  if (!invitation) {
+    showToast('Este link de convite não é válido.');
+    return false;
+  }
+  state.pendingInvite = invitation;
+  if (state.user && serverIpForDisplay(state.serverUrl) === invitation.host) {
+    joinPendingInvite();
+    return true;
+  }
+  if (state.user) logout();
+  state.isHost = false;
+  localStorage.removeItem('discordia-host-mode');
+  elements.serverUrl.value = invitation.host;
+  elements.smartInviteNotice.classList.remove('hidden');
+  showAuthCredentials('join');
+  elements.authView.classList.remove('hidden');
+  return true;
+}
+
+async function joinPendingInvite() {
+  if (!state.user || !state.pendingInvite) return;
+  if (serverIpForDisplay(state.serverUrl) !== state.pendingInvite.host) return;
+  const invitation = state.pendingInvite;
+  state.pendingInvite = null;
+  elements.smartInviteNotice.classList.add('hidden');
+  try {
+    const group = await joinGroupByCode(invitation.code);
+    selectGroup(group);
+    showToast(`Você entrou em “${group.name}” pelo convite inteligente.`);
+  } catch (error) {
+    state.pendingInvite = invitation;
+    elements.inviteCode.value = invitation.code;
+    openGroupDialog();
+    elements.groupError.textContent = error.message;
+  }
+}
+
+function rememberServer(host) {
+  if (!host) return;
+  const servers = readRecentServers().filter((item) => item.host !== host);
+  servers.unshift({ host, favorite: readRecentServers().find((item) => item.host === host)?.favorite || false, usedAt: Date.now() });
+  localStorage.setItem('discordia-recent-servers', JSON.stringify(servers.slice(0, 8)));
+  renderRecentServers();
+}
+
+function readRecentServers() {
+  try {
+    const value = JSON.parse(localStorage.getItem('discordia-recent-servers'));
+    return Array.isArray(value) ? value.filter((item) => item?.host).slice(0, 8) : [];
+  } catch { return []; }
+}
+
+function renderRecentServers() {
+  const servers = readRecentServers().sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.usedAt - a.usedAt);
+  elements.recentServers.replaceChildren();
+  elements.recentServers.classList.toggle('hidden', servers.length === 0 || state.connectionMode !== 'join');
+  for (const server of servers) {
+    const entry = document.createElement('span');
+    entry.className = 'recent-server-entry';
+    const choose = document.createElement('button');
+    choose.type = 'button';
+    choose.className = 'recent-server';
+    choose.textContent = server.host;
+    choose.title = 'Usar este servidor';
+    choose.addEventListener('click', () => { elements.serverUrl.value = server.host; });
+    const favorite = document.createElement('button');
+    favorite.type = 'button';
+    favorite.className = `favorite-server${server.favorite ? ' active' : ''}`;
+    favorite.textContent = server.favorite ? '★' : '☆';
+    favorite.title = server.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos';
+    favorite.addEventListener('click', () => {
+      server.favorite = !server.favorite;
+      localStorage.setItem('discordia-recent-servers', JSON.stringify(servers));
+      renderRecentServers();
+    });
+    entry.append(choose, favorite);
+    elements.recentServers.append(entry);
   }
 }
 
@@ -502,12 +791,20 @@ function connectSocket() {
   });
 
   socket.addEventListener('message', (event) => {
-    try { handleSocketMessage(JSON.parse(event.data)); } catch { /* mensagem inválida é ignorada */ }
+    if (socket !== state.socket) return;
+    try { handleSocketMessage(JSON.parse(event.data)).catch((error) => showToast(error.message)); } catch { /* mensagem inválida é ignorada */ }
   });
 
-  socket.addEventListener('close', () => {
+  socket.addEventListener('close', (event) => {
     clearTimeout(connectionTimeout);
     if (socket !== state.socket || !state.shouldReconnect || !state.token) return;
+    revokeCollaboration();
+    for (const id of [...state.recorders.keys()]) stopLocalRecording(id);
+    if (event.code === 4001) {
+      logout();
+      showToast('Sua conta foi aberta em outra janela. Entre novamente para continuar aqui.');
+      return;
+    }
     state.reconnectAttempts += 1;
     const delay = Math.min(15_000, 900 * (1.75 ** Math.min(state.reconnectAttempts, 6))) + Math.random() * 500;
     updateConnectionStatus('reconnecting', navigator.onLine ? `RECONECTANDO · ${Math.ceil(delay / 1000)}S` : 'SEM REDE');
@@ -523,12 +820,26 @@ function sendSocket(message) {
 
 function sendSharePresence() {
   const preset = QUALITY_PRESETS[state.selectedQuality];
-  sendSocket({ type: 'share-started', sourceName: state.selectedSourceName, quality: preset.label, audio: state.sharingAudio });
+  sendSocket({
+    type: 'share-started',
+    sourceName: state.selectedSourceName,
+    quality: state.effectiveQualityLabel || preset.label,
+    audio: state.sharingAudio,
+    controlCapable: state.selectedSourceKind === 'screen'
+  });
 }
 
 async function handleSocketMessage(message) {
   if (message.type === 'presence') {
-    state.participants = message.participants || [];
+    const nextParticipants = message.participants || [];
+    for (const participant of nextParticipants) {
+      if (participant.sharing && participant.id !== state.user.id && !state.previousSharingIds.has(participant.id)) notifyNewShare(participant);
+    }
+    state.previousSharingIds = new Set(nextParticipants.filter((participant) => participant.sharing).map((participant) => participant.id));
+    state.participants = nextParticipants;
+    for (const [id] of state.publisherConnections) {
+      if (!nextParticipants.some((participant) => participant.id === id)) closeConnection(state.publisherConnections, id);
+    }
     for (const participantId of [...state.watchingIds]) {
       const participant = state.participants.find((item) => item.id === participantId);
       if (!participant?.sharing) stopWatchingParticipant(participantId, false);
@@ -539,7 +850,7 @@ async function handleSocketMessage(message) {
   }
   if (message.type === 'group-updated') {
     applyGroupUpdate(message.group);
-    showToast(`O grupo agora se chama ${message.group.name}.`);
+    if (!elements.manageGroupModal.classList.contains('hidden')) loadGroupMembers();
     return;
   }
   if (message.type === 'group-deleted') {
@@ -549,6 +860,94 @@ async function handleSocketMessage(message) {
       clearActiveGroup();
       showToast('Este grupo foi apagado pelo proprietário.');
     } else renderGroups();
+    return;
+  }
+  if (message.type === 'member-removed') {
+    state.groups = state.groups.filter((group) => group.id !== message.groupId);
+    if (state.activeGroup?.id === message.groupId) clearActiveGroup();
+    showToast(message.banned ? 'Você foi removido e bloqueado deste grupo.' : 'Você foi removido deste grupo.');
+    return;
+  }
+  if (message.type === 'annotation') {
+    applyAnnotationMessage(message);
+    return;
+  }
+  if (message.type === 'record-request' && state.localStream) {
+    const stream = state.localStream;
+    const participant = state.participants.find((item) => item.id === message.senderId);
+    const accepted = window.confirm(`${participant?.username || 'Um integrante'} quer gravar sua transmissão localmente. Permitir?`);
+    if (state.localStream !== stream) return;
+    if (accepted) state.recordingViewers.add(message.senderId);
+    sendSocket({ type: 'record-response', targetId: message.senderId, requestId: message.requestId, accepted });
+    updateCollaborationStatus();
+    return;
+  }
+  if (message.type === 'record-response') {
+    const pending = state.pendingRecordingIds.get(message.senderId);
+    if (!pending || pending.id !== message.requestId || pending.expires < Date.now()) return;
+    state.pendingRecordingIds.delete(message.senderId);
+    if (message.accepted) await startLocalRecording(message.senderId);
+    else showToast('A pessoa que transmite não autorizou a gravação.');
+    renderStreamGrid();
+    return;
+  }
+  if (message.type === 'control-request' && state.localStream) {
+    const stream = state.localStream;
+    const participant = state.participants.find((item) => item.id === message.senderId);
+    const capable = state.selectedSourceKind === 'screen';
+    const accepted = capable && window.confirm(`${participant?.username || 'Um integrante'} pediu controle temporário da sua tela. Permitir até o fim desta transmissão?`);
+    if (accepted) {
+      if (state.localStream !== stream) return;
+      const enabled = await window.discordiaDesktop?.setRemoteControlEnabled(true);
+      if (!enabled || state.localStream !== stream) {
+        await window.discordiaDesktop?.setRemoteControlEnabled(false);
+        sendSocket({ type: 'control-response', targetId: message.senderId, requestId: message.requestId, accepted: false });
+        return;
+      }
+      state.authorizedControllers.add(message.senderId);
+    }
+    sendSocket({ type: 'control-response', targetId: message.senderId, requestId: message.requestId, accepted });
+    updateCollaborationStatus();
+    if (!capable) showToast('Controle remoto só está disponível ao compartilhar uma tela inteira.');
+    return;
+  }
+  if (message.type === 'control-response') {
+    const pending = state.pendingControls.get(message.senderId);
+    if (!pending || pending.id !== message.requestId || pending.expires < Date.now()) return;
+    state.pendingControls.delete(message.senderId);
+    if (message.accepted) {
+      stopRemoteControl();
+      state.controllingId = message.senderId;
+      showToast('Controle remoto autorizado. Pressione Esc para encerrar.');
+    } else {
+      showToast('O controle remoto não foi autorizado.');
+    }
+    renderStreamGrid();
+    return;
+  }
+  if (message.type === 'control-input' && state.localStream && state.authorizedControllers.has(message.senderId)) {
+    await window.discordiaDesktop?.injectRemoteInput(message.input);
+    return;
+  }
+  if (message.type === 'control-stop') {
+    state.authorizedControllers.delete(message.senderId);
+    if (!state.authorizedControllers.size) await window.discordiaDesktop?.setRemoteControlEnabled(false);
+    updateCollaborationStatus();
+    showToast('O controle remoto foi encerrado.');
+    return;
+  }
+  if (message.type === 'control-revoke') {
+    if (state.controllingId === message.senderId) stopRemoteControl(false);
+    return;
+  }
+  if (message.type === 'record-revoke') {
+    stopLocalRecording(message.senderId);
+    showToast('A autorização de gravação foi encerrada.');
+    return;
+  }
+  if (message.type === 'record-stop') {
+    state.recordingViewers.delete(message.senderId);
+    updateCollaborationStatus();
     return;
   }
   if (message.type === 'watch-request' && state.localStream) {
@@ -568,11 +967,13 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'ice-candidate') {
-    const connection = state.viewerConnections.get(message.senderId) || state.publisherConnections.get(message.senderId);
+    const role = message.role === 'viewer' ? 'publisher' : 'viewer';
+    const connection = (role === 'viewer' ? state.viewerConnections : state.publisherConnections).get(message.senderId);
+    const key = message.senderId + ':' + role;
     if (!connection) {
-      const queued = state.pendingIceCandidates.get(message.senderId) || [];
+      const queued = state.pendingIceCandidates.get(key) || [];
       queued.push(message.candidate);
-      state.pendingIceCandidates.set(message.senderId, queued.slice(-20));
+      state.pendingIceCandidates.set(key, queued.slice(-20));
       return;
     }
     if (connection.remoteDescription) await connection.addIceCandidate(message.candidate).catch(() => {});
@@ -580,12 +981,24 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'watch-stopped') {
+    state.authorizedControllers.delete(message.senderId);
+    state.recordingViewers.delete(message.senderId);
+    if (!state.authorizedControllers.size) await window.discordiaDesktop?.setRemoteControlEnabled(false);
+    updateCollaborationStatus();
     closeConnection(state.publisherConnections, message.senderId);
     return;
   }
   if (message.type === 'share-stopped' || message.type === 'participant-left') {
+    state.authorizedControllers.delete(message.participantId);
+    if (!state.authorizedControllers.size) await window.discordiaDesktop?.setRemoteControlEnabled(false);
     closeConnection(state.publisherConnections, message.participantId);
     stopWatchingParticipant(message.participantId, false);
+    stopLocalRecording(message.participantId);
+    state.recordingViewers.delete(message.participantId);
+    updateCollaborationStatus();
+    state.annotationHistory.delete(message.participantId);
+    state.annotationTargets.delete(message.participantId);
+    if (state.controllingId === message.participantId) stopRemoteControl(false);
     return;
   }
   if (message.type === 'error') showToast(message.message);
@@ -597,14 +1010,18 @@ function makePeerConnection(remoteId, role) {
     bundlePolicy: 'max-bundle',
     iceCandidatePoolSize: 4
   });
-  connection.queuedCandidates = state.pendingIceCandidates.get(remoteId) || [];
-  state.pendingIceCandidates.delete(remoteId);
+  connection.queuedCandidates = state.pendingIceCandidates.get(remoteId + ':' + role) || [];
+  state.pendingIceCandidates.delete(remoteId + ':' + role);
   connection.addEventListener('icecandidate', (event) => {
-    if (event.candidate) sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate });
+    if (event.candidate) sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate, role });
   });
   connection.addEventListener('connectionstatechange', () => {
     if (connection.connectionState === 'connected') {
       connection.recoveryAttempts = 0;
+      if (role === 'publisher') {
+        const sender = connection.getSenders().find((item) => item.track?.kind === 'video');
+        if (sender) applySenderQuality(sender).catch((error) => showToast('Limite de qualidade: ' + error.message));
+      }
       renderStreamGrid();
       return;
     }
@@ -625,6 +1042,7 @@ function makePeerConnection(remoteId, role) {
 }
 
 async function createPublisherConnection(viewerId) {
+  if (!state.localStream) return;
   closeConnection(state.publisherConnections, viewerId);
   const connection = makePeerConnection(viewerId, 'publisher');
   state.publisherConnections.set(viewerId, connection);
@@ -632,17 +1050,22 @@ async function createPublisherConnection(viewerId) {
     const sender = connection.addTrack(track, state.localStream);
     if (track.kind === 'video') await applySenderQuality(sender).catch(() => {});
   }
+  if (state.publisherConnections.get(viewerId) !== connection) return;
   const offer = await connection.createOffer();
+  if (state.publisherConnections.get(viewerId) !== connection) return;
   await connection.setLocalDescription(offer);
   sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription });
 }
 
-async function applySenderQuality(sender) {
-  const preset = QUALITY_PRESETS[state.selectedQuality];
+async function applySenderQuality(sender, adaptiveTier = null) {
+  const tier = state.selectedQuality === 'auto' ? (adaptiveTier || 'max') : state.selectedQuality;
+  const preset = QUALITY_PRESETS[tier];
   const parameters = sender.getParameters();
   parameters.encodings ??= [{}];
   parameters.encodings[0].maxBitrate = preset.bitrate;
   parameters.encodings[0].maxFramerate = preset.fps;
+  parameters.encodings[0].scaleResolutionDownBy = tier === 'data'
+    ? Math.max(1, (sender.track?.getSettings().width || 1280) / 1280) : 1;
   parameters.degradationPreference = preset.degradation;
   await sender.setParameters(parameters);
 }
@@ -696,6 +1119,10 @@ function stopWatchingParticipant(participantId, notify = true) {
   state.watchingIds.delete(participantId);
   state.minimizedIds.delete(participantId);
   state.pendingIceCandidates.delete(participantId);
+  stopLocalRecording(participantId);
+  state.annotationTargets.delete(participantId);
+  state.annotationHistory.delete(participantId);
+  if (state.controllingId === participantId) stopRemoteControl(notify);
   if (state.focusedId === participantId) state.focusedId = [...state.watchingIds][0] || null;
   closeConnection(state.viewerConnections, participantId);
   renderParticipants();
@@ -711,6 +1138,9 @@ function stopWatching(notify = true) {
     connection.close();
   }
   state.viewerConnections.clear();
+  for (const participantId of [...state.recorders.keys()]) stopLocalRecording(participantId);
+  state.pendingRecordingIds.clear();
+  if (state.controllingId) stopRemoteControl(notify);
   state.watchingIds.clear();
   state.minimizedIds.clear();
   state.focusedId = null;
@@ -724,11 +1154,17 @@ function closeConnection(map, participantId) {
     clearTimeout(connection.recoveryTimer);
     map.delete(participantId);
     connection.close();
+    if (map === state.publisherConnections) {
+      state.authorizedControllers.delete(participantId);
+      if (!state.authorizedControllers.size) window.discordiaDesktop?.setRemoteControlEnabled(false).catch(() => {});
+      updateCollaborationStatus();
+    }
   }
 }
 
 function setViewMode(mode) {
   state.viewMode = mode;
+  localStorage.setItem('discordia-layout', JSON.stringify({ mode, limit: state.gridLimit }));
   if (mode === 'focus') state.focusedId = state.focusedId || [...state.watchingIds][0] || null;
   elements.focusViewButton.classList.toggle('active', mode === 'focus');
   elements.gridViewButton.classList.toggle('active', mode === 'grid');
@@ -743,6 +1179,9 @@ function minimizeStream(participantId) {
 }
 
 function restoreStream(participantId) {
+  if (state.viewMode === 'grid' && state.gridLimit) {
+    state.watchingIds = new Set([participantId, ...state.watchingIds]);
+  }
   state.minimizedIds.delete(participantId);
   state.focusedId = participantId;
   renderStreamGrid();
@@ -757,7 +1196,8 @@ function focusStream(participantId) {
 
 function visibleStreamIds() {
   const available = [...state.watchingIds].filter((id) => !state.minimizedIds.has(id));
-  if (state.viewMode === 'grid') return available;
+  if (state.localPreview && state.localStream) available.unshift(state.user.id);
+  if (state.viewMode === 'grid') return state.gridLimit ? available.slice(0, state.gridLimit) : available;
   const focused = state.focusedId && available.includes(state.focusedId) ? state.focusedId : available[0];
   return focused ? [focused] : [];
 }
@@ -765,28 +1205,58 @@ function visibleStreamIds() {
 function renderStreamGrid() {
   const visibleIds = visibleStreamIds();
   elements.videoPlaceholder.classList.toggle('hidden', visibleIds.length > 0);
-  elements.streamGrid.replaceChildren();
+  const retainedIds = new Set(state.watchingIds);
+  if (state.localStream && state.localPreview) retainedIds.add(state.user.id);
+  for (const tile of elements.streamGrid.children) {
+    if (!retainedIds.has(tile.dataset.participantId)) tile.remove();
+  }
   elements.streamGrid.className = `stream-grid ${state.viewMode === 'grid' ? 'grid-mode' : 'focus-mode'}`;
   elements.streamGrid.dataset.count = String(visibleIds.length);
-  for (const participantId of visibleIds) {
+  elements.streamGrid.dataset.layout = state.gridLimit ? String(state.gridLimit) : 'auto';
+  for (const participantId of retainedIds) {
+    const own = participantId === state.user?.id;
     const participant = state.participants.find((item) => item.id === participantId) || { id: participantId, username: 'Convidado', sourceName: 'Tela' };
-    const connection = state.viewerConnections.get(participantId);
-    const tile = document.createElement('article');
+    const connection = own ? { remoteStream: state.localStream } : state.viewerConnections.get(participantId);
+    let tile = [...elements.streamGrid.children].find((node) => node.dataset.participantId === participantId);
+    if (!tile) {
+      tile = document.createElement('article');
+      elements.streamGrid.append(tile);
+    }
     tile.className = `stream-tile${connection?.remoteStream ? '' : ' connecting'}`;
     tile.dataset.participantId = participantId;
+    tile.classList.toggle('hidden', !visibleIds.includes(participantId));
+    tile.style.order = String(Math.max(0, visibleIds.indexOf(participantId)));
+    for (const old of tile.querySelectorAll('.stream-toolbar, .stream-label, .recording-badge')) old.remove();
     if (connection?.remoteStream) {
-      const video = document.createElement('video');
+      const video = tile.querySelector('video') || document.createElement('video');
       video.autoplay = true;
       video.playsInline = true;
-      video.srcObject = connection.remoteStream;
-      tile.append(video);
+      if (video.srcObject !== connection.remoteStream) video.srcObject = connection.remoteStream;
+      const audio = getStreamAudio(participantId);
+      video.volume = audio.volume;
+      video.muted = own || state.mutedAll || audio.muted || (!visibleIds.includes(participantId) && document.pictureInPictureElement !== video);
+      if (!video.parentNode) tile.append(video);
+    } else tile.querySelector('video')?.remove();
+    let collaborationLayer = tile.querySelector('canvas');
+    if (!collaborationLayer) {
+      collaborationLayer = document.createElement('canvas');
+      setupCollaborationLayer(collaborationLayer, participantId);
+      tile.append(collaborationLayer);
     }
+    collaborationLayer.className = `collaboration-layer${state.annotationTargets.has(participantId) ? ' drawing' : ''}${state.controllingId === participantId ? ' controlling' : ''}`;
     const toolbar = document.createElement('div');
     toolbar.className = 'stream-toolbar';
     if (state.viewMode === 'grid') toolbar.append(makeStreamTool('□', 'Destacar esta tela', () => focusStream(participantId)));
-    toolbar.append(makeStreamTool('↙', 'Minimizar transmissão', () => minimizeStream(participantId)));
+    if (connection?.remoteStream) {
+      if (!own) toolbar.append(makeAudioControl(tile.querySelector('video'), participantId));
+      toolbar.append(makeStreamTool('◩', 'Abrir Picture-in-Picture', () => togglePictureInPicture(tile.querySelector('video'))));
+      toolbar.append(makeStreamTool('✎', 'Apontar ou desenhar · duplo clique limpa', () => toggleAnnotations(participantId), state.annotationTargets.has(participantId)));
+      if (!own) toolbar.append(makeStreamTool('●', state.recorders.has(participantId) ? 'Parar gravação' : 'Solicitar gravação local', () => requestRecording(participantId), state.recorders.has(participantId) || state.pendingRecordingIds.has(participantId)));
+      if (!own && participant.controlCapable) toolbar.append(makeStreamTool('↗', 'Solicitar controle remoto', () => requestRemoteControl(participantId), state.controllingId === participantId));
+    }
+    if (!own) toolbar.append(makeStreamTool('↙', 'Minimizar transmissão', () => minimizeStream(participantId)));
     toolbar.append(makeStreamTool('⛶', 'Tela cheia', () => tile.requestFullscreen().catch(() => {})));
-    toolbar.append(makeStreamTool('×', 'Parar de assistir', () => stopWatchingParticipant(participantId)));
+    if (!own) toolbar.append(makeStreamTool('×', 'Parar de assistir', () => stopWatchingParticipant(participantId)));
     const label = document.createElement('div');
     label.className = 'stream-label';
     const live = document.createElement('i');
@@ -795,21 +1265,312 @@ function renderStreamGrid() {
     const details = document.createElement('small');
     details.textContent = `${participant.sourceName || 'Tela'} · ${participant.shareQuality || 'Auto'}${participant.sharingAudio ? ' · Áudio' : ''}`;
     label.append(live, name, details);
+    const telemetry = document.createElement('small');
+    telemetry.className = 'stream-telemetry';
+    label.append(telemetry);
+    if (state.recorders.has(participantId)) {
+      const badge = document.createElement('span');
+      badge.className = 'recording-badge';
+      badge.textContent = '● GRAVANDO';
+      tile.append(badge);
+    }
     tile.append(toolbar, label);
-    elements.streamGrid.append(tile);
+    requestAnimationFrame(() => redrawAnnotations(participantId, collaborationLayer));
   }
   renderMinimizedStreams(visibleIds);
 }
 
-function makeStreamTool(symbol, title, onClick) {
+function makeStreamTool(symbol, title, onClick, active = false) {
   const button = document.createElement('button');
   button.type = 'button';
-  button.className = 'stream-tool';
+  button.className = `stream-tool${active ? ' active' : ''}`;
   button.title = title;
   button.setAttribute('aria-label', title);
   button.textContent = symbol;
   button.addEventListener('click', onClick);
   return button;
+}
+
+function getStreamAudio(participantId) {
+  if (!state.streamAudio.has(participantId)) {
+    try {
+      const saved = JSON.parse(localStorage.getItem('discordia-stream-audio') || '{}')[participantId];
+      state.streamAudio.set(participantId, { volume: Number.isFinite(saved?.volume) ? saved.volume : 1, muted: Boolean(saved?.muted) });
+    } catch { state.streamAudio.set(participantId, { volume: 1, muted: false }); }
+  }
+  return state.streamAudio.get(participantId);
+}
+
+function saveStreamAudio() {
+  localStorage.setItem('discordia-stream-audio', JSON.stringify(Object.fromEntries(state.streamAudio)));
+}
+
+function makeAudioControl(video, participantId) {
+  const preference = getStreamAudio(participantId);
+  const wrapper = document.createElement('span');
+  wrapper.className = 'stream-audio';
+  const mute = document.createElement('button');
+  mute.type = 'button';
+  mute.textContent = state.mutedAll || preference.muted ? '×' : '♪';
+  mute.title = 'Silenciar esta transmissão';
+  const range = document.createElement('input');
+  range.type = 'range';
+  range.min = '0';
+  range.max = '1';
+  range.step = '0.05';
+  range.value = String(preference.volume);
+  mute.addEventListener('click', () => {
+    preference.muted = !preference.muted;
+    video.muted = state.mutedAll || preference.muted;
+    mute.textContent = video.muted ? '×' : '♪';
+    saveStreamAudio();
+  });
+  range.addEventListener('input', () => {
+    preference.volume = Number(range.value);
+    preference.muted = false;
+    video.volume = preference.volume;
+    video.muted = state.mutedAll;
+    mute.textContent = video.muted ? '×' : '♪';
+    saveStreamAudio();
+  });
+  wrapper.append(mute, range);
+  return wrapper;
+}
+
+async function togglePictureInPicture(video) {
+  if (!video) return;
+  try {
+    if (document.pictureInPictureElement === video) await document.exitPictureInPicture();
+    else await video.requestPictureInPicture();
+  } catch { showToast('Picture-in-Picture não está disponível para esta transmissão.'); }
+}
+
+function toggleAnnotations(participantId) {
+  if (state.controllingId) stopRemoteControl();
+  if (state.annotationTargets.has(participantId)) state.annotationTargets.delete(participantId);
+  else state.annotationTargets.add(participantId);
+  renderStreamGrid();
+}
+
+function setupCollaborationLayer(canvas, participantId) {
+  let drawing = false;
+  let lastMove = 0;
+  const pointFromEvent = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    const video = canvas.parentNode.querySelector('video');
+    const area = window.DiscordiaAdvanced.videoArea(rect.width, rect.height, video?.videoWidth, video?.videoHeight);
+    const x = (event.clientX - rect.left - area.x) / area.width;
+    const y = (event.clientY - rect.top - area.y) / area.height;
+    return { x: Math.max(0, Math.min(1, x)), y: Math.max(0, Math.min(1, y)) };
+  };
+  canvas.addEventListener('pointerdown', (event) => {
+    canvas.setPointerCapture(event.pointerId);
+    const point = pointFromEvent(event);
+    if (state.controllingId === participantId) {
+      sendSocket({ type: 'control-input', targetId: participantId, input: { type: 'move', ...point } });
+      sendSocket({ type: 'control-input', targetId: participantId, input: { type: 'mouse', button: event.button === 2 ? 'right' : 'left', down: true } });
+    } else if (state.annotationTargets.has(participantId)) {
+      drawing = true;
+      sendSocket({ type: 'annotation', targetId: participantId, action: 'stroke', point: { ...point, down: true } });
+    }
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    const now = performance.now();
+    if (now - lastMove < 24) return;
+    lastMove = now;
+    const point = pointFromEvent(event);
+    if (state.controllingId === participantId) sendSocket({ type: 'control-input', targetId: participantId, input: { type: 'move', ...point } });
+    else if (drawing) sendSocket({ type: 'annotation', targetId: participantId, action: 'stroke', point: { ...point, down: false } });
+    else if (state.annotationTargets.has(participantId)) sendSocket({ type: 'annotation', targetId: participantId, action: 'cursor', point });
+  });
+  const finish = (event) => {
+    if (state.controllingId === participantId) {
+      sendSocket({ type: 'control-input', targetId: participantId, input: { type: 'mouse', button: event.button === 2 ? 'right' : 'left', down: false } });
+    }
+    drawing = false;
+  };
+  canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', finish);
+  canvas.addEventListener('dblclick', () => {
+    if (state.annotationTargets.has(participantId)) sendSocket({ type: 'annotation', targetId: participantId, action: 'clear' });
+  });
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+}
+
+function applyAnnotationMessage(message) {
+  if (!state.activeGroup) return;
+  if (message.action === 'cursor') {
+    state.remoteCursors.set(message.streamId + ':' + message.senderId, { ...message, timestamp: Date.now() });
+    return;
+  }
+  if (message.action === 'clear') state.annotationHistory.delete(message.streamId);
+  else {
+    const history = state.annotationHistory.get(message.streamId) || [];
+    history.push({ ...message.point, senderId: message.senderId, timestamp: Date.now() });
+    state.annotationHistory.set(message.streamId, history.slice(-1_500));
+  }
+  const canvas = elements.streamGrid.querySelector(`[data-participant-id="${CSS.escape(message.streamId)}"] .collaboration-layer`);
+  if (canvas) redrawAnnotations(message.streamId, canvas);
+}
+
+function redrawAnnotations(participantId, canvas) {
+  const rect = canvas.getBoundingClientRect();
+  const width = Math.max(1, Math.round(rect.width));
+  const height = Math.max(1, Math.round(rect.height));
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+  const context = canvas.getContext('2d');
+  context.clearRect(0, 0, width, height);
+  context.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#9ec9ac';
+  context.lineWidth = 3;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  const video = canvas.parentNode.querySelector('video');
+  const area = window.DiscordiaAdvanced.videoArea(width, height, video?.videoWidth, video?.videoHeight);
+  context.save();
+  context.translate(area.x, area.y);
+  const history = (state.annotationHistory.get(participantId) || []).filter((point) => Date.now() - point.timestamp < 15_000);
+  state.annotationHistory.set(participantId, history);
+  const lastPoints = new Map();
+  for (const point of history) {
+    const previous = lastPoints.get(point.senderId);
+    if (point.down) {
+      context.beginPath();
+    } else if (previous) {
+      context.beginPath();
+      context.moveTo(previous.x * area.width, previous.y * area.height);
+      context.lineTo(point.x * area.width, point.y * area.height);
+      context.stroke();
+    }
+    lastPoints.set(point.senderId, point);
+  }
+  for (const [key, cursor] of state.remoteCursors) {
+    if (Date.now() - cursor.timestamp > 1_500) { state.remoteCursors.delete(key); continue; }
+    if (cursor.streamId !== participantId) continue;
+    context.beginPath();
+    context.arc(cursor.point.x * area.width, cursor.point.y * area.height, 5, 0, 2 * Math.PI);
+    context.fillStyle = context.strokeStyle;
+    context.fill();
+  }
+  context.restore();
+}
+
+function requestRecording(participantId) {
+  if (state.recorders.has(participantId)) return stopLocalRecording(participantId);
+  if (state.pendingRecordingIds.has(participantId)) return;
+  requestConsent('record', participantId, state.pendingRecordingIds);
+  renderStreamGrid();
+  showToast('Pedido enviado. A pessoa que transmite precisa autorizar.');
+}
+
+function requestConsent(kind, participantId, pendingMap) {
+  const id = crypto.randomUUID();
+  pendingMap.set(participantId, { id, expires: Date.now() + 30_000 });
+  sendSocket({ type: kind + '-request', targetId: participantId, requestId: id });
+  setTimeout(() => {
+    if (pendingMap.get(participantId)?.id !== id) return;
+    pendingMap.delete(participantId);
+    showToast('O pedido expirou. Você pode tentar novamente.');
+    renderStreamGrid();
+  }, 30_000);
+}
+
+async function startLocalRecording(participantId) {
+  const stream = state.viewerConnections.get(participantId)?.remoteStream;
+  if (!stream || state.recorders.has(participantId) || !window.discordiaDesktop?.startRecording) return;
+  // Reserve while the save dialog is open; stopping the stream cancels this start.
+  const entry = { recorder: null, canceled: false, tail: Promise.resolve(), queued: 0, fileId: null };
+  state.recorders.set(participantId, entry);
+  try {
+    entry.fileId = await window.discordiaDesktop.startRecording('Discordia-' + Date.now() + '.webm');
+    if (!entry.fileId || entry.canceled || state.viewerConnections.get(participantId)?.remoteStream !== stream) {
+      if (entry.fileId) await window.discordiaDesktop.finishRecording(entry.fileId);
+      state.recorders.delete(participantId);
+      sendSocket({ type: 'record-stop', targetId: participantId });
+      renderStreamGrid();
+      return;
+    }
+    const mimeType = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+      .find((value) => MediaRecorder.isTypeSupported(value));
+    const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 8_000_000 });
+    entry.recorder = recorder;
+    recorder.addEventListener('dataavailable', (event) => {
+      if (!event.data.size) return;
+      entry.queued += event.data.size;
+      if (entry.queued > 24 * 1024 * 1024) stopLocalRecording(participantId);
+      entry.tail = entry.tail.then(async () => {
+        if (entry.failed) return;
+        await window.discordiaDesktop.appendRecording(entry.fileId, new Uint8Array(await event.data.arrayBuffer()));
+      }).catch((error) => {
+        entry.failed = true;
+        showToast('Falha ao salvar gravação: ' + error.message);
+        stopLocalRecording(participantId);
+      }).finally(() => { entry.queued -= event.data.size; });
+    });
+    recorder.addEventListener('error', () => {
+      showToast('O gravador foi interrompido. Salvando o vídeo disponível.');
+      stopLocalRecording(participantId);
+    });
+    recorder.addEventListener('stop', async () => {
+      await entry.tail;
+      try {
+        await window.discordiaDesktop.finishRecording(entry.fileId);
+        if (!entry.failed) showToast('Gravação salva.');
+      } catch (error) { showToast(error.message); }
+      state.recorders.delete(participantId);
+      sendSocket({ type: 'record-stop', targetId: participantId });
+      renderStreamGrid();
+    }, { once: true });
+    recorder.start(1_000);
+    renderStreamGrid();
+    showToast('Gravação autorizada · salvando diretamente no disco.');
+  } catch (error) {
+    state.recorders.delete(participantId);
+    if (entry.fileId) await window.discordiaDesktop.finishRecording(entry.fileId).catch(() => {});
+    sendSocket({ type: 'record-stop', targetId: participantId });
+    showToast('Não foi possível gravar: ' + error.message);
+  }
+}
+
+function stopLocalRecording(participantId) {
+  state.pendingRecordingIds.delete(participantId);
+  const entry = state.recorders.get(participantId);
+  if (!entry) return;
+  entry.canceled = true;
+  if (entry.recorder && entry.recorder.state !== 'inactive') entry.recorder.stop();
+}
+
+function requestRemoteControl(participantId) {
+  if (state.controllingId === participantId) return stopRemoteControl();
+  const participant = state.participants.find((item) => item.id === participantId);
+  if (!participant?.controlCapable || state.pendingControls.has(participantId)) return;
+  requestConsent('control', participantId, state.pendingControls);
+  showToast('Pedido de controle enviado. Aguarde a autorização.');
+}
+
+function stopRemoteControl(notify = true) {
+  if (!state.controllingId) return;
+  if (notify) sendSocket({ type: 'control-stop', targetId: state.controllingId });
+  state.controllingId = null;
+  renderStreamGrid();
+}
+
+function revokeCollaboration() {
+  for (const id of state.authorizedControllers) sendSocket({ type: 'control-revoke', targetId: id });
+  for (const id of state.recordingViewers) sendSocket({ type: 'record-revoke', targetId: id });
+  state.authorizedControllers.clear();
+  state.recordingViewers.clear();
+  state.pendingControls.clear();
+  state.pendingRecordingIds.clear();
+  window.discordiaDesktop?.setRemoteControlEnabled(false).catch(() => {});
+  stopRemoteControl();
+  updateCollaborationStatus();
+}
+
+function updateCollaborationStatus() {
+  const button = document.querySelector('#revoke-collaboration');
+  button.classList.toggle('hidden', !state.authorizedControllers.size && !state.recordingViewers.size);
+  button.textContent = 'ENCERRAR PERMISSÕES · ' + (state.authorizedControllers.size + state.recordingViewers.size);
 }
 
 function renderMinimizedStreams(visibleIds) {
@@ -972,11 +1733,14 @@ async function startSharing(source) {
     track.addEventListener('ended', () => stopSharing(), { once: true });
     state.localStream = stream;
     state.selectedSourceName = source.name;
+    state.selectedSourceKind = source.kind;
     state.sharingAudio = stream.getAudioTracks().length > 0;
+    state.effectiveQualityLabel = preset.label;
     if (wantsAudio && !state.sharingAudio) showToast('A fonte foi iniciada sem áudio. Tente compartilhar a tela inteira ou confira o áudio do Windows.');
     closeModal(elements.sourceModal);
     updateShareStatus();
     sendSharePresence();
+    startAdaptiveMonitor();
   } catch (error) {
     elements.sourceError.textContent = error.name === 'NotAllowedError'
       ? 'O compartilhamento foi cancelado.'
@@ -986,19 +1750,28 @@ async function startSharing(source) {
 
 function stopSharing() {
   if (!state.localStream) return;
+  revokeCollaboration();
   const stream = state.localStream;
   state.localStream = null;
   for (const track of stream.getTracks()) track.stop();
   for (const connection of state.publisherConnections.values()) connection.close();
   state.publisherConnections.clear();
+  clearInterval(state.adaptiveTimer);
+  state.adaptiveTimer = null;
+  state.authorizedControllers.clear();
+  window.discordiaDesktop?.setRemoteControlEnabled(false);
   state.selectedSourceName = '';
+  state.selectedSourceKind = '';
   state.sharingAudio = false;
+  state.effectiveQualityLabel = '';
   updateShareStatus();
+  renderStreamGrid();
   sendSocket({ type: 'share-stopped' });
 }
 
 function updateShareStatus() {
   const sharing = Boolean(state.localStream);
+  document.querySelector('#preview-button').classList.toggle('hidden', !sharing);
   const preset = QUALITY_PRESETS[state.selectedQuality];
   elements.shareDot.classList.toggle('live', sharing);
   elements.shareTitle.textContent = sharing ? 'Sua tela está ao vivo' : 'Seu palco está livre';
@@ -1006,8 +1779,94 @@ function updateShareStatus() {
   elements.shareButton.textContent = sharing ? 'PARAR TRANSMISSÃO' : '●  COMPARTILHAR TELA';
   elements.shareButton.className = sharing ? 'danger-button broadcast-button' : 'primary broadcast-button';
   elements.shareMetrics.classList.toggle('hidden', !sharing);
-  elements.shareQualityLabel.textContent = preset.label.toUpperCase();
+  elements.shareQualityLabel.textContent = (state.effectiveQualityLabel || preset.label).toUpperCase();
   elements.shareAudioLabel.textContent = state.sharingAudio ? '♫ COM ÁUDIO' : 'SEM ÁUDIO';
+}
+
+function startAdaptiveMonitor() {
+  clearInterval(state.adaptiveTimer);
+  if (state.selectedQuality !== 'auto') return;
+  state.adaptiveTimer = setInterval(adaptPublisherConnections, 4_000);
+  adaptPublisherConnections();
+}
+
+async function adaptPublisherConnections() {
+  if (!state.localStream || state.selectedQuality !== 'auto') return;
+  if (state.adapting) return;
+  state.adapting = true;
+  try {
+  const previousLabel = state.effectiveQualityLabel;
+  const tiers = [];
+  for (const connection of state.publisherConnections.values()) {
+    if (connection.connectionState !== 'connected') continue;
+    const metrics = await readPeerMetrics(connection).catch(() => ({}));
+    const nextTier = chooseAdaptiveTier(metrics);
+    if (connection.adaptiveCandidate === nextTier) connection.adaptiveCount = (connection.adaptiveCount || 0) + 1;
+    else {
+      connection.adaptiveCandidate = nextTier;
+      connection.adaptiveCount = 1;
+    }
+    if (!connection.adaptiveTier || nextTier === 'data' || connection.adaptiveCount >= 2) {
+      connection.adaptiveTier = connection.adaptiveTier === 'data' && nextTier === 'max' ? 'balanced' : nextTier;
+      const sender = connection.getSenders().find((item) => item.track?.kind === 'video');
+      if (sender) await applySenderQuality(sender, connection.adaptiveTier).catch(() => {});
+    }
+    tiers.push(connection.adaptiveTier || nextTier);
+  }
+  const tier = tiers.includes('data') ? 'data' : tiers.includes('balanced') ? 'balanced' : 'max';
+  state.effectiveQualityLabel = tiers.length ? `Auto · ${QUALITY_PRESETS[tier].label}` : 'Automática';
+  elements.networkQualityLabel.textContent = tiers.length
+    ? `REDE · ${tier === 'max' ? 'EXCELENTE' : tier === 'balanced' ? 'BOA' : 'ECONÔMICA'}`
+    : 'REDE · AGUARDANDO';
+  updateShareStatus();
+  if (state.effectiveQualityLabel !== previousLabel) sendSharePresence();
+  } finally { state.adapting = false; }
+}
+
+async function readPeerMetrics(connection) {
+  const reports = await connection.getStats();
+  const previous = connection.metricSamples || new Map();
+  let availableBitrate = null, rtt = null, loss = null, bitrate = 0, fps = 0, width = 0, height = 0;
+  reports.forEach((report) => {
+    if (report.type === 'candidate-pair' && (report.nominated || report.selected) && report.state === 'succeeded') {
+      availableBitrate = report.availableOutgoingBitrate ?? null;
+      rtt = report.currentRoundTripTime ?? null;
+    }
+    if (['outbound-rtp', 'inbound-rtp', 'remote-inbound-rtp'].includes(report.type) && (report.kind || report.mediaType) === 'video') {
+      const old = previous.get(report.id);
+      const bytes = report.bytesSent ?? report.bytesReceived ?? 0;
+      if (old && report.timestamp > old.timestamp && bytes >= old.bytes) bitrate = (bytes - old.bytes) * 8000 / (report.timestamp - old.timestamp);
+      if (report.frameWidth) { width = report.frameWidth; height = report.frameHeight; fps = report.framesPerSecond || 0; }
+      rtt = report.roundTripTime ?? rtt;
+      if (report.fractionLost !== undefined) loss = report.fractionLost;
+      else if (old && report.packetsReceived !== undefined) {
+        const lost = Math.max(0, (report.packetsLost || 0) - old.lost);
+        const received = Math.max(0, report.packetsReceived - old.received);
+        if (lost + received) loss = lost / (lost + received);
+      }
+      previous.set(report.id, { timestamp: report.timestamp, bytes, lost: report.packetsLost || 0, received: report.packetsReceived || 0 });
+    }
+  });
+  connection.metricSamples = previous;
+  return { availableBitrate, rtt, loss, bitrate: Math.round(bitrate), fps, width, height };
+}
+
+async function refreshStreamStats() {
+  if (state.collectingStats) return;
+  state.collectingStats = true;
+  try {
+    for (const [id, connection] of state.viewerConnections) {
+      if (!connection.getStats) continue;
+      const metrics = await readPeerMetrics(connection);
+      state.streamStats.set(id, metrics);
+      const tile = [...elements.streamGrid.children].find((item) => item.dataset.participantId === id);
+      const label = tile?.querySelector('.stream-telemetry');
+      if (label) label.textContent = (metrics.width ? metrics.width + '×' + metrics.height + ' · ' + metrics.fps + ' fps · ' : '') +
+        (metrics.bitrate / 1_000_000).toFixed(1) + ' Mbps' +
+        (metrics.rtt !== null ? ' · ' + Math.round(metrics.rtt * 1000) + ' ms RTT' : '');
+    }
+  } catch { /* The peer may close while a report is in flight. */ }
+  finally { state.collectingStats = false; }
 }
 
 function updateConnectionStatus(kind, label) {
@@ -1020,11 +1879,121 @@ async function copyHostIp() {
   const ip = state.radminIp || serverIpForDisplay(state.serverUrl);
   if (!ip) return;
   try {
-    await navigator.clipboard.writeText(ip);
+    if (window.discordiaDesktop?.copyText) await window.discordiaDesktop.copyText(ip);
+    else await navigator.clipboard.writeText(ip);
     showToast(`IP ${ip} copiado. Envie aos seus amigos.`);
   } catch {
     showToast(`IP do anfitrião: ${ip}`);
   }
+}
+
+function notifyNewShare(participant) {
+  if (!state.notificationsEnabled || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  const notification = new Notification('Transmissão iniciada', {
+    body: `${participant.username} começou a compartilhar ${participant.sourceName || 'a tela'}.`,
+    silent: true
+  });
+  notification.onclick = () => {
+    window.focus();
+    watchParticipant(participant);
+    notification.close();
+  };
+}
+
+async function updateNotificationPreference() {
+  let enabled = elements.desktopNotifications.checked;
+  if (enabled && typeof Notification !== 'undefined' && Notification.permission !== 'granted') {
+    enabled = (await Notification.requestPermission()) === 'granted';
+  }
+  state.notificationsEnabled = enabled;
+  elements.desktopNotifications.checked = enabled;
+  localStorage.setItem('discordia-notifications', enabled ? 'true' : 'false');
+  if (!enabled && typeof Notification !== 'undefined' && Notification.permission === 'denied') showToast('As notificações estão bloqueadas nas permissões do Windows.');
+}
+
+async function openDiagnostics() {
+  elements.diagnosticServer.textContent = serverIpForDisplay(state.serverUrl) || '—';
+  openModal(elements.diagnosticsModal);
+  await runDiagnostics();
+}
+
+async function runDiagnostics() {
+  if (!state.serverUrl) return;
+  if (elements.runDiagnosticsButton.disabled) return;
+  elements.runDiagnosticsButton.disabled = true;
+  elements.diagnosticSummary.textContent = 'Medindo seis amostras até o anfitrião…';
+  const samples = [];
+  for (let index = 0; index < 6; index += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1_800);
+    const started = performance.now();
+    try {
+      const response = await fetch(`${state.serverUrl}/api/health?sample=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
+      const health = await response.json();
+      samples.push(response.ok && health.ok && health.name === 'Discordia' ? Math.round(performance.now() - started) : null);
+    } catch { samples.push(null); }
+    finally { clearTimeout(timeout); }
+    if (index < 5) await wait(90);
+  }
+  const summary = summarizeLatency(samples);
+  const peers = [];
+  for (const [participantId, connection] of [...state.viewerConnections, ...state.publisherConnections]) {
+    const metrics = await readPeerMetrics(connection).catch(() => ({}));
+    peers.push({ participantId, state: connection.connectionState, ...metrics });
+  }
+  state.diagnostics = {
+    generatedAt: new Date().toISOString(),
+    server: state.serverUrl,
+    socket: state.socket?.readyState === WebSocket.OPEN ? 'connected' : 'disconnected',
+    samples,
+    summary,
+    peers,
+    online: navigator.onLine,
+    platform: window.discordiaDesktop?.platform || navigator.platform
+  };
+  elements.diagnosticPing.textContent = summary.average === null ? 'SEM RESPOSTA' : `${summary.average} ms`;
+  elements.diagnosticJitter.textContent = summary.jitter === null ? '—' : `${summary.jitter} ms`;
+  elements.diagnosticLoss.textContent = `${summary.loss}%`;
+  const descriptions = {
+    excellent: 'Resposta rápida do anfitrião. A qualidade do vídeo também depende do upload, das perdas WebRTC e do computador.',
+    good: 'Conexão boa. O modo Auto pode ajustar a qualidade em oscilações.',
+    unstable: 'Conexão instável. Confira o ping do Radmin e prefira 720p30.',
+    offline: 'O anfitrião não respondeu. Confira Radmin, firewall e porta 3210.'
+  };
+  elements.diagnosticSummary.textContent = descriptions[summary.quality] + ' As falhas acima são de requisições HTTP, não uma medição de perda de pacotes.';
+  elements.diagnosticDetails.textContent = peers.length
+    ? peers.map((peer) => `${peer.participantId.slice(0, 8)} · ${peer.state} · RTT ${Math.round((peer.rtt || 0) * 1000)}ms · ${(peer.availableBitrate || 0) / 1_000_000 || 0}Mbps`).join('\n')
+    : 'Nenhuma conexão WebRTC ativa no momento.';
+  elements.runDiagnosticsButton.disabled = false;
+}
+
+async function exportDiagnostics() {
+  if (!state.diagnostics) await runDiagnostics();
+  if (!state.diagnostics || !window.discordiaDesktop?.saveFile) return;
+  const result = await window.discordiaDesktop.saveFile({
+    text: JSON.stringify(state.diagnostics, null, 2),
+    defaultName: `discordia-diagnostico-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+    filters: [{ name: 'Diagnóstico JSON', extensions: ['json'] }]
+  });
+  if (result?.ok) showToast('Diagnóstico exportado.');
+}
+
+async function handleShortcut(action) {
+  if (action === 'finish-recordings') {
+    for (const id of state.recorders.keys()) stopLocalRecording(id);
+    while (state.recorders.size) await wait(50);
+    await window.discordiaDesktop?.finishClose();
+    return;
+  }
+  if (action === 'revoke-control') return revokeCollaboration();
+  if (!state.user) return;
+  if (action === 'toggle-share') state.localStream ? stopSharing() : openCapturePicker();
+  if (action === 'toggle-mute') {
+    state.mutedAll = !state.mutedAll;
+    renderStreamGrid();
+    showToast(state.mutedAll ? 'Todas as transmissões foram silenciadas.' : 'Áudio das transmissões restaurado.');
+  }
+  if (action === 'diagnostics') openDiagnostics();
 }
 
 function renderUpdateStatus(status) {
@@ -1120,6 +2089,14 @@ function readThemeControls() {
   applyTheme({ accent: elements.accentColor.value, base: elements.baseColor.value, grain: Number(elements.grainIntensity.value) });
 }
 
+function openGroupDialog() {
+  elements.groupError.textContent = '';
+  elements.joinServerHint.textContent = state.serverUrl
+    ? `Este convite será procurado no servidor ${serverIpForDisplay(state.serverUrl)}.`
+    : '';
+  openModal(elements.groupModal);
+}
+
 function openModal(modal) { modal.classList.remove('hidden'); }
 function closeModal(modal) { modal.classList.add('hidden'); }
 
@@ -1143,27 +2120,49 @@ elements.localIpButton.addEventListener('click', () => {
   elements.radminStatus.textContent = 'Modo local selecionado para desenvolvimento.';
 });
 elements.logoutButton.addEventListener('click', logout);
-elements.newGroupButton.addEventListener('click', () => openModal(elements.groupModal));
-elements.emptyCreateButton.addEventListener('click', () => openModal(elements.groupModal));
+elements.serverUrl.addEventListener('paste', (event) => {
+  const text = event.clipboardData.getData('text');
+  if (parseSmartInvite(text)) { event.preventDefault(); prepareSmartInvite(text); }
+});
+elements.newGroupButton.addEventListener('click', openGroupDialog);
+elements.emptyCreateButton.addEventListener('click', openGroupDialog);
 elements.createGroupForm.addEventListener('submit', createGroup);
 elements.joinGroupForm.addEventListener('submit', joinGroup);
 elements.copyInviteButton.addEventListener('click', copyInvite);
 elements.manageGroupButton.addEventListener('click', openManageGroup);
+elements.renewInviteButton.addEventListener('click', renewInvite);
+elements.showInviteQrButton.addEventListener('click', showInviteQr);
 elements.editGroupForm.addEventListener('submit', editGroup);
 elements.deleteGroupButton.addEventListener('click', deleteGroup);
 elements.connectionStatus.addEventListener('click', () => state.isHost ? copyHostIp() : showToast(`Conectado a ${serverIpForDisplay(state.serverUrl)} pela rede Radmin.`));
 for (const button of elements.updateButtons) button.addEventListener('click', handleUpdateAction);
 elements.shareButton.addEventListener('click', () => state.localStream ? stopSharing() : openCapturePicker());
+document.querySelector('#revoke-collaboration').addEventListener('click', revokeCollaboration);
+document.querySelector('#preview-button').addEventListener('click', () => {
+  state.localPreview = !state.localPreview;
+  if (state.localPreview) state.focusedId = state.user.id;
+  renderStreamGrid();
+});
 elements.confirmShareButton.addEventListener('click', () => {
   if (state.pendingCaptureSource) startSharing(state.pendingCaptureSource);
 });
 elements.focusViewButton.addEventListener('click', () => setViewMode('focus'));
 elements.gridViewButton.addEventListener('click', () => setViewMode('grid'));
+elements.layoutSize.addEventListener('change', () => {
+  state.gridLimit = Number(elements.layoutSize.value) || 0;
+  if (state.gridLimit !== 1) setViewMode('grid');
+  renderStreamGrid();
+});
 elements.settingsButton.addEventListener('click', () => openModal(elements.settingsModal));
+elements.diagnosticsButton.addEventListener('click', openDiagnostics);
+document.querySelector('#preflight-button').addEventListener('click', openDiagnostics);
+elements.runDiagnosticsButton.addEventListener('click', runDiagnostics);
+elements.exportDiagnosticsButton.addEventListener('click', exportDiagnostics);
 elements.compactSidebarButton.addEventListener('click', () => setCompactSidebar(!elements.appView.classList.contains('sidebar-compact')));
 elements.accentColor.addEventListener('input', readThemeControls);
 elements.baseColor.addEventListener('input', readThemeControls);
 elements.grainIntensity.addEventListener('input', readThemeControls);
+elements.desktopNotifications.addEventListener('change', updateNotificationPreference);
 elements.resetThemeButton.addEventListener('click', () => applyTheme(DEFAULT_THEME));
 
 for (const button of document.querySelectorAll('[data-close-modal]')) {
@@ -1189,7 +2188,30 @@ window.addEventListener('online', () => {
   state.reconnectAttempts = 0;
   connectSocket();
 });
-window.addEventListener('offline', () => updateConnectionStatus('reconnecting', 'SEM REDE'));
+window.addEventListener('offline', () => {
+  revokeCollaboration();
+  updateConnectionStatus('reconnecting', 'SEM REDE');
+});
+window.addEventListener('blur', () => { if (state.controllingId) stopRemoteControl(); });
+window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && state.controllingId) {
+    event.preventDefault();
+    stopRemoteControl();
+    return;
+  }
+  if (event.key === 'Escape' && state.authorizedControllers.size) {
+    revokeCollaboration();
+    return;
+  }
+  if (!state.controllingId || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  event.preventDefault();
+  sendSocket({ type: 'control-input', targetId: state.controllingId, input: { type: 'key', keyCode: event.keyCode, down: true } });
+});
+window.addEventListener('keyup', (event) => {
+  if (!state.controllingId || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  event.preventDefault();
+  sendSocket({ type: 'control-input', targetId: state.controllingId, input: { type: 'key', keyCode: event.keyCode, down: false } });
+});
 window.addEventListener('beforeunload', () => {
   state.shouldReconnect = false;
   stopSharing();
@@ -1198,18 +2220,44 @@ window.addEventListener('beforeunload', () => {
 });
 
 function wait(milliseconds) { return new Promise((resolve) => setTimeout(resolve, milliseconds)); }
+setInterval(() => {
+  if (state.authorizedControllers.size && state.localStream && state.socket?.readyState === WebSocket.OPEN) {
+    window.discordiaDesktop?.remoteControlHeartbeat?.().catch(() => {});
+  }
+}, 1_000);
+setInterval(() => {
+  if (!state.annotationHistory.size && !state.remoteCursors.size) return;
+  for (const tile of elements.streamGrid.children) {
+    if (!tile.classList.contains('hidden')) redrawAnnotations(tile.dataset.participantId, tile.querySelector('canvas'));
+  }
+}, 150);
+setInterval(refreshStreamStats, 2_000);
 
 async function boot() {
   loadTheme();
   setCompactSidebar(localStorage.getItem('discordia-compact-sidebar') === 'true', false);
   selectQuality('auto');
+  try {
+    const savedLayout = JSON.parse(localStorage.getItem('discordia-layout'));
+    if (savedLayout && [0, 2, 4, 6].includes(savedLayout.limit)) {
+      state.gridLimit = savedLayout.limit;
+      elements.layoutSize.value = String(state.gridLimit);
+      setViewMode(savedLayout.mode === 'grid' ? 'grid' : 'focus');
+    }
+  } catch { /* Use the default layout. */ }
+  elements.desktopNotifications.checked = state.notificationsEnabled;
+  renderRecentServers();
+  window.discordiaDesktop?.onInviteReceived?.(prepareSmartInvite);
+  window.discordiaDesktop?.onShortcut?.(handleShortcut);
+  const pendingInviteUrl = await window.discordiaDesktop?.getPendingInvite?.().catch(() => null);
+  if (pendingInviteUrl) prepareSmartInvite(pendingInviteUrl);
   if (window.discordiaDesktop?.platform && window.discordiaDesktop.platform !== 'win32') {
     elements.shareAudio.disabled = true;
     elements.shareAudio.closest('.audio-setting').title = 'A captura direta de áudio desta versão está disponível no Windows.';
   }
   const minimumSplash = wait(1_650);
   setupUpdaterUi();
-  if (localStorage.getItem('discordia-host-mode') === 'true') await hostOnThisComputer({ automatic: true });
+  if (!state.pendingInvite && localStorage.getItem('discordia-host-mode') === 'true') await hostOnThisComputer({ automatic: true });
   await Promise.allSettled([restoreSession(), detectRadmin(), minimumSplash]);
   elements.splashView.classList.add('splash-exit');
   await wait(360);

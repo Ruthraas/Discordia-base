@@ -561,3 +561,67 @@ body::after {
   .app-brand { flex-basis: 172px; }
   .studio-layout { grid-template-columns: minmax(0, 1fr) 205px; }
 }
+
+/* Ferramentas colaborativas — discretas até serem necessárias. */
+.recent-servers { display: flex; margin: 8px 0 3px; flex-wrap: wrap; gap: 5px; }
+.recent-server-entry { display: flex; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; background: #101012; }
+.recent-server { min-height: 25px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: #101012; color: #77777c; font-size: 7px; }
+.recent-server-entry .recent-server { border: 0; border-radius: 0; }
+.recent-server:hover { color: #d5d5d1; }
+.favorite-server { width: 24px; padding: 0; border: 0; border-left: 1px solid var(--line); background: transparent; color: #55555a; }
+.favorite-server.active { color: var(--accent); }
+.smart-invite-notice { display: flex; margin: 10px 0 2px; padding: 9px 10px; align-items: center; gap: 8px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); border-radius: 7px; background: color-mix(in srgb, var(--accent) 6%, #101012); color: #999f9b; font-size: 8px; line-height: 1.45; }
+.smart-invite-notice i { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--accent); }
+.layout-size, .invite-policy select { height: 27px; padding: 0 7px; border: 0; border-radius: 5px; outline: 0; background: #121214; color: #77777c; font-size: 7px; font-weight: 750; }
+.server-hint { margin: 9px 0 0; color: #626866; font-size: 8px; }
+
+.invite-security, .member-management { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.section-heading { display: flex; margin-bottom: 11px; align-items: center; justify-content: space-between; gap: 12px; }
+.section-heading strong, .section-heading span { display: block; }
+.section-heading strong { margin-bottom: 4px; color: #d6d9d5; font-size: 10px; }
+.section-heading span { color: #686e6c; font-size: 8px; }
+.invite-policy { display: grid; margin-bottom: 9px; grid-template-columns: 1fr 1fr; gap: 7px; }
+.invite-policy label { color: #696f6d; font-size: 7px; letter-spacing: .1em; }
+.invite-policy select, .invite-policy input { width: 100%; height: 36px; margin-top: 6px; }
+.invite-qr { display: block; width: 160px; height: 160px; margin: 7px auto 13px; padding: 7px; border-radius: 7px; background: #deded8; }
+.manage-member-list { display: grid; max-height: 180px; gap: 4px; overflow-y: auto; }
+.manage-member { display: flex; min-height: 37px; padding: 5px 7px; align-items: center; gap: 8px; border: 1px solid var(--line); border-radius: 6px; }
+.manage-member > span:nth-child(2) { min-width: 0; flex: 1; color: #a6aaa6; font-size: 9px; }
+.member-actions { display: flex; gap: 4px; }
+.member-actions button { min-height: 24px; padding: 0 6px; border-radius: 5px; font-size: 6px; }
+.member-actions .ban { color: #d1858b; }
+
+.notification-setting { margin-top: 17px; }
+.shortcut-guide { display: grid; margin-top: 12px; padding: 11px; grid-template-columns: 1fr auto; gap: 5px 15px; border: 1px solid var(--line); border-radius: 7px; color: #666c69; font-size: 7px; }
+.shortcut-guide strong { grid-row: 1 / 4; align-self: center; color: #979c98; font-size: 8px; letter-spacing: .11em; }
+.diagnostics-modal-card { width: min(94vw, 620px); }
+.diagnostic-grid { display: grid; margin: 20px 0 12px; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.diagnostic-grid div { padding: 12px; border: 1px solid var(--line); border-radius: 7px; background: #0e0e10; }
+.diagnostic-grid span, .diagnostic-grid strong { display: block; }
+.diagnostic-grid span { margin-bottom: 8px; color: #606663; font-size: 7px; letter-spacing: .11em; }
+.diagnostic-grid strong { color: #d7dad6; font-size: 13px; font-weight: 550; }
+.diagnostic-summary { padding: 10px 11px; border-left: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 5%, #101012); color: #a8ada9; font-size: 9px; line-height: 1.5; }
+.diagnostic-details { overflow: auto; max-height: 170px; margin: 10px 0 0; padding: 10px; border: 1px solid var(--line); border-radius: 7px; background: #09090b; color: #717774; font: 8px/1.55 Consolas, monospace; white-space: pre-wrap; }
+
+.stream-grid.grid-mode[data-layout="2"] { grid-template: 1fr / repeat(2, minmax(0, 1fr)); }
+.stream-grid.grid-mode[data-layout="4"] { grid-template: repeat(2, minmax(0, 1fr)) / repeat(2, minmax(0, 1fr)); }
+.stream-grid.grid-mode[data-layout="6"] { grid-template: repeat(2, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); }
+.stream-tool.active { border-color: color-mix(in srgb, var(--accent) 55%, #303034); background: color-mix(in srgb, var(--accent) 15%, #111113); color: #e2e9e4; }
+.stream-toolbar { z-index: 4; }
+.stream-toolbar { max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: flex-end; }
+.stream-tile:focus-within .stream-toolbar { opacity: 1; transform: none; }
+#revoke-collaboration { position: fixed; top: 62px; left: 50%; transform: translateX(-50%); z-index: 110; background: #301519; padding: 10px 16px; }
+.share-metrics { min-width: 0; }
+.share-metrics span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stream-audio { display: flex; height: 27px; padding: 0 6px; align-items: center; gap: 4px; border: 1px solid #303034; border-radius: 6px; background: rgba(12,12,14,.86); }
+.stream-audio button { padding: 0; border: 0; background: transparent; color: #aaa; font-size: 9px; }
+.stream-audio input { width: 54px; height: 20px; }
+.collaboration-layer { position: absolute; z-index: 1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.collaboration-layer.drawing, .collaboration-layer.controlling { z-index: 3; cursor: crosshair; pointer-events: auto; }
+.collaboration-layer.controlling { cursor: none; }
+.recording-badge { position: absolute; z-index: 2; top: 10px; left: 10px; padding: 5px 7px; border-radius: 5px; background: rgba(145,29,39,.86); color: #ffd7da; font-size: 7px; font-weight: 800; letter-spacing: .09em; }
+
+@media (max-width: 1120px) {
+  .layout-size { display: none; }
+  .diagnostic-grid { grid-template-columns: repeat(2, 1fr); }
+}

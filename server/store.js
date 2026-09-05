@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { normalizeInviteCode } = require('../client/advanced');
 
 class Store {
   constructor(filePath) {
@@ -16,6 +17,17 @@ class Store {
     const parsed = JSON.parse(fs.readFileSync(this.filePath, 'utf8'));
     this.data.users = Array.isArray(parsed.users) ? parsed.users : [];
     this.data.groups = Array.isArray(parsed.groups) ? parsed.groups : [];
+    for (const group of this.data.groups) this.migrateGroup(group);
+  }
+
+  migrateGroup(group) {
+    group.memberIds = Array.isArray(group.memberIds) ? group.memberIds : [];
+    group.bannedUserIds = Array.isArray(group.bannedUserIds) ? group.bannedUserIds : [];
+    group.adminIds = Array.isArray(group.adminIds) ? group.adminIds : [];
+    group.inviteExpiresAt ??= null;
+    group.inviteMaxUses ??= null;
+    group.inviteUseCount = Number.isInteger(group.inviteUseCount) ? group.inviteUseCount : 0;
+    return group;
   }
 
   save() {
@@ -60,13 +72,29 @@ class Store {
     return this.data.groups.find((group) => normalizeInviteCode(group.inviteCode) === normalized);
   }
 
+  inspectInvite(inviteCode, userId) {
+    const group = this.findGroupByInvite(inviteCode);
+    if (!group) return { error: 'not-found' };
+    this.migrateGroup(group);
+    if (group.bannedUserIds.includes(userId)) return { error: 'banned', group };
+    if (group.memberIds.includes(userId)) return { group };
+    if (group.inviteExpiresAt && Date.parse(group.inviteExpiresAt) <= Date.now()) return { error: 'expired', group };
+    if (group.inviteMaxUses && group.inviteUseCount >= group.inviteMaxUses) return { error: 'limit', group };
+    return { group };
+  }
+
   createGroup(name, ownerId) {
     const group = {
       id: crypto.randomUUID(),
       name: name.trim(),
       ownerId,
       memberIds: [ownerId],
+      bannedUserIds: [],
+      adminIds: [],
       inviteCode: createInviteCode(),
+      inviteExpiresAt: null,
+      inviteMaxUses: null,
+      inviteUseCount: 0,
       createdAt: new Date().toISOString()
     };
     this.data.groups.push(group);
@@ -75,11 +103,62 @@ class Store {
   }
 
   joinGroup(group, userId) {
+    this.migrateGroup(group);
     if (!group.memberIds.includes(userId)) {
       group.memberIds.push(userId);
+      group.inviteUseCount += 1;
       this.save();
     }
     return group;
+  }
+
+  regenerateInvite(group, { expiresInHours = null, maxUses = null } = {}) {
+    this.migrateGroup(group);
+    let inviteCode;
+    do inviteCode = createInviteCode();
+    while (this.data.groups.some((item) => item.id !== group.id && item.inviteCode === inviteCode));
+    const hours = Number(expiresInHours);
+    const uses = Number(maxUses);
+    group.inviteCode = inviteCode;
+    group.inviteExpiresAt = Number.isFinite(hours) && hours > 0
+      ? new Date(Date.now() + Math.min(hours, 24 * 365) * 60 * 60 * 1000).toISOString()
+      : null;
+    group.inviteMaxUses = Number.isInteger(uses) && uses > 0 ? Math.min(uses, 10_000) : null;
+    group.inviteUseCount = 0;
+    group.updatedAt = new Date().toISOString();
+    this.save();
+    return group;
+  }
+
+  removeMember(group, userId, { ban = false } = {}) {
+    this.migrateGroup(group);
+    if (userId === group.ownerId) return false;
+    const wasMember = group.memberIds.includes(userId);
+    group.memberIds = group.memberIds.filter((id) => id !== userId);
+    group.adminIds = group.adminIds.filter((id) => id !== userId);
+    if (ban && !group.bannedUserIds.includes(userId)) group.bannedUserIds.push(userId);
+    if (wasMember || ban) {
+      group.updatedAt = new Date().toISOString();
+      this.save();
+    }
+    return wasMember;
+  }
+
+  unbanMember(group, userId) {
+    this.migrateGroup(group);
+    const before = group.bannedUserIds.length;
+    group.bannedUserIds = group.bannedUserIds.filter((id) => id !== userId);
+    if (group.bannedUserIds.length !== before) this.save();
+    return group.bannedUserIds.length !== before;
+  }
+
+  setAdministrator(group, userId, administrator) {
+    this.migrateGroup(group);
+    if (!group.memberIds.includes(userId) || group.ownerId === userId) return false;
+    group.adminIds = group.adminIds.filter((id) => id !== userId);
+    if (administrator) group.adminIds.push(userId);
+    this.save();
+    return true;
   }
 
   renameGroup(group, name) {
@@ -100,15 +179,6 @@ class Store {
 
 function createInviteCode() {
   return crypto.randomBytes(5).toString('hex').toUpperCase();
-}
-
-function normalizeInviteCode(value) {
-  const input = String(value || '').trim().toUpperCase();
-  if (!input) return '';
-  const direct = input.replace(/[\s-]+/g, '');
-  if (/^[A-F0-9]{10}$/.test(direct)) return direct;
-  const embedded = input.match(/[A-F0-9](?:[\s-]*[A-F0-9]){9}/);
-  return embedded ? embedded[0].replace(/[\s-]+/g, '') : '';
 }
 
 module.exports = { Store, normalizeInviteCode };

@@ -30,7 +30,7 @@ async function run() {
   ], {
     stdio: 'ignore',
     windowsHide: true,
-    env: { ...process.env, DISCORDIA_PORT: '0' }
+    env: { ...process.env, DISCORDIA_PORT: '0', DISCORDIA_SMOKE_TEST: '1' }
   });
 
   const targets = await pollJson(`http://127.0.0.1:${debuggingPort}/json`, 12_000);
@@ -54,7 +54,21 @@ async function run() {
   const healthResponse = await fetch(`http://${result.ip}:${result.port}/api/health`);
   if (!healthResponse.ok) throw new Error('O servidor empacotado não respondeu pelo IP Radmin.');
   const health = await healthResponse.json();
-  console.log(JSON.stringify({ executablePath, host: result, health }));
+  const featureEvaluation = await sendCommand(debuggerSocket, {
+    id: 2,
+    method: 'Runtime.evaluate',
+    params: {
+      expression: `Promise.all([
+        window.discordiaDesktop.getAppVersion(),
+        window.discordiaDesktop.createInviteQr('discordia://join?host=26.10.20.30&code=A1B2C3D4E5')
+      ]).then(([version, qr]) => ({ version, qrValid: qr.startsWith('data:image/png;base64,') }))`,
+      awaitPromise: true,
+      returnByValue: true
+    }
+  });
+  const features = featureEvaluation.result?.result?.value;
+  if (features?.version !== '0.5.0' || !features?.qrValid) throw new Error('Os recursos empacotados da versão 0.5.0 não responderam corretamente.');
+  console.log(JSON.stringify({ executablePath, host: result, health, features }));
 }
 
 async function pollJson(url, timeoutMs) {

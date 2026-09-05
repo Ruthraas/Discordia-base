@@ -5,8 +5,13 @@ const { app, BrowserWindow, desktopCapturer, ipcMain } = require('electron');
 app.whenReady().then(async () => {
   let copiedText = '';
   ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
-  ipcMain.handle('app:version', () => '0.4.2');
-  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.4.2' }));
+  ipcMain.handle('app:version', () => '0.5.0');
+  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.5.0' }));
+  ipcMain.handle('invite:get-pending', () => null);
+  ipcMain.handle('invite:qr', () => null);
+  ipcMain.handle('remote-control:set-enabled', () => false);
+  ipcMain.handle('remote-control:inject', () => false);
+  ipcMain.handle('file:save', () => ({ ok: false, canceled: true }));
   ipcMain.handle('clipboard:write-text', (_event, value) => {
     copiedText = value;
     return true;
@@ -46,11 +51,12 @@ app.whenReady().then(async () => {
 
   await window.webContents.executeJavaScript(`(() => {
     state.user = { id: 'owner', username: 'Arthur' };
+    state.serverUrl = 'http://26.10.20.30:3210';
     state.groups = [{ id: 'grupo-1', name: 'Madrugada', inviteCode: 'A1B2C3D4E5', ownerId: 'owner' }];
     state.activeGroup = state.groups[0];
     state.participants = [
       { id: 'owner', username: 'Arthur', sharing: false },
-      { id: 'luna', username: 'Luna', sharing: true, sourceName: 'Cyberpunk 2077', shareQuality: 'Fluida · 1080p 60', sharingAudio: true },
+      { id: 'luna', username: 'Luna', sharing: true, sourceName: 'Cyberpunk 2077', shareQuality: 'Fluida · 1080p 60', sharingAudio: true, controlCapable: true },
       { id: 'nox', username: 'Nox', sharing: true, sourceName: 'Tela principal', shareQuality: 'Nítida · 1080p 30', sharingAudio: false },
       { id: 'bia', username: 'Bia', sharing: false }
     ];
@@ -71,10 +77,41 @@ app.whenReady().then(async () => {
   await new Promise((resolve) => setTimeout(resolve, 300));
   await window.webContents.executeJavaScript("document.querySelector('#copy-invite-button').click()");
   await new Promise((resolve) => setTimeout(resolve, 50));
-  if (copiedText !== 'A1B2C3D4E5') throw new Error(`Convite copiado incorretamente: ${copiedText}`);
+  if (!copiedText.includes('discordia://join?host=26.10.20.30&code=A1B2C3D4E5')) throw new Error(`Convite copiado incorretamente: ${copiedText}`);
   const studioImage = await window.webContents.capturePage();
   const studioPath = path.join(artifactsDirectory, 'studio.png');
   fs.writeFileSync(studioPath, studioImage.toPNG());
+
+  await window.webContents.executeJavaScript(`(() => {
+    const makeStream = (label, color) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1280;
+      canvas.height = 720;
+      const context = canvas.getContext('2d');
+      context.fillStyle = color;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.fillStyle = '#dfe5df';
+      context.font = '52px Segoe UI';
+      context.fillText(label, 70, 380);
+      return canvas.captureStream(10);
+    };
+    window.__smokeStreams = [makeStream('Luna · jogo', '#17211b'), makeStream('Nox · monitor', '#151820')];
+    state.viewerConnections.set('luna', { remoteStream: window.__smokeStreams[0], connectionState: 'connected' });
+    state.viewerConnections.set('nox', { remoteStream: window.__smokeStreams[1], connectionState: 'connected' });
+    state.watchingIds = new Set(['luna', 'nox']);
+    state.viewMode = 'grid';
+    state.gridLimit = 2;
+    renderParticipants();
+    renderStreamGrid();
+    for (const toolbar of document.querySelectorAll('.stream-toolbar')) {
+      toolbar.style.opacity = '1';
+      toolbar.style.transform = 'none';
+    }
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  const collaborationImage = await window.webContents.capturePage();
+  const collaborationPath = path.join(artifactsDirectory, 'collaboration-studio.png');
+  fs.writeFileSync(collaborationPath, collaborationImage.toPNG());
 
   await window.webContents.executeJavaScript("document.querySelector('#compact-sidebar-button').click()");
   await new Promise((resolve) => setTimeout(resolve, 250));
@@ -82,6 +119,19 @@ app.whenReady().then(async () => {
   const compactPath = path.join(artifactsDirectory, 'studio-compact.png');
   fs.writeFileSync(compactPath, compactImage.toPNG());
   await window.webContents.executeJavaScript("document.querySelector('#compact-sidebar-button').click()");
+
+  await window.webContents.executeJavaScript(`(() => {
+    window.fetch = async () => ({ ok: true, json: async () => ({
+      members: [{ id: 'owner', username: 'Arthur' }, { id: 'luna', username: 'Luna' }, { id: 'nox', username: 'Nox' }],
+      banned: [{ id: 'bia', username: 'Bia' }]
+    }) });
+    openManageGroup();
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 180));
+  const manageImage = await window.webContents.capturePage();
+  const managePath = path.join(artifactsDirectory, 'group-management.png');
+  fs.writeFileSync(managePath, manageImage.toPNG());
+  await window.webContents.executeJavaScript("closeModal(document.querySelector('#manage-group-modal'))");
 
   await window.webContents.executeJavaScript(`(() => {
     const makeThumbnail = (label, color) => {
@@ -122,7 +172,7 @@ app.whenReady().then(async () => {
     types: ['screen', 'window'],
     thumbnailSize: { width: 0, height: 0 }
   });
-  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, compactPath, sourcePath, captureSourcesFound: sources.length, copiedText, uiState }));
+  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, collaborationPath, compactPath, managePath, sourcePath, captureSourcesFound: sources.length, copiedText, uiState }));
   window.destroy();
   app.quit();
 }).catch((error) => {

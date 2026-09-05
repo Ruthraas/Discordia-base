@@ -2,6 +2,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { WebSocketServer, WebSocket } = require('ws');
 const { Store } = require('./store');
+const { ConsentRegistry } = require('./consent');
 const { hashPassword, verifyPassword, createToken, readToken } = require('./auth');
 
 const PORT = Number(process.env.PORT || 3210);
@@ -11,6 +12,7 @@ const store = new Store(process.env.DISCORDIA_DATA_FILE || path.join(__dirname, 
 
 // userId -> { socket, groupId, sharing, sourceName, shareQuality, sharingAudio, alive }
 const clients = new Map();
+const consent = new ConsentRegistry();
 
 const server = http.createServer(async (request, response) => {
   setCorsHeaders(response);
@@ -20,7 +22,7 @@ const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, `http://${request.headers.host || 'localhost'}`);
 
     if (request.method === 'GET' && url.pathname === '/api/health') {
-      return respondJson(response, 200, { ok: true, name: 'Discordia' });
+      return respondJson(response, 200, { ok: true, name: 'Discordia', serverTime: Date.now() });
     }
 
     if (request.method === 'POST' && url.pathname === '/api/register') {
@@ -73,19 +75,42 @@ const server = http.createServer(async (request, response) => {
 
     if (request.method === 'POST' && url.pathname === '/api/groups/join') {
       const body = await readJson(request);
-      const group = typeof body.inviteCode === 'string' ? store.findGroupByInvite(body.inviteCode) : null;
-      if (!group) {
+      const invite = typeof body.inviteCode === 'string' ? store.inspectInvite(body.inviteCode, user.id) : { error: 'not-found' };
+      if (invite.error) {
+        const messages = {
+          banned: 'Você foi bloqueado neste grupo pelo proprietário.',
+          expired: 'Este convite expirou. Peça um novo código ao proprietário.',
+          limit: 'Este convite atingiu o limite de usos. Peça um novo código ao proprietário.',
+          'not-found': 'Convite não encontrado neste servidor. Confira o código e confirme se você entrou pelo IP do anfitrião que criou o grupo.'
+        };
         return respondJson(response, 404, {
-          error: 'Convite não encontrado neste servidor. Confira o código e confirme se você entrou pelo IP do anfitrião que criou o grupo.'
+          error: messages[invite.error] || messages['not-found']
         });
       }
-      return respondJson(response, 200, { group: publicGroup(store.joinGroup(group, user.id)) });
+      const joinedGroup = publicGroup(store.joinGroup(invite.group, user.id));
+      broadcastRoom(invite.group.id, { type: 'group-updated', group: joinedGroup });
+      return respondJson(response, 200, { group: joinedGroup });
+    }
+
+    const inviteMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/invite$/);
+    if (request.method === 'POST' && inviteMatch) {
+      const group = store.findGroupById(inviteMatch[1]);
+      if (!isAdministrator(group, user.id)) {
+        return respondJson(response, 403, { error: 'Somente o proprietário pode renovar o convite.' });
+      }
+      const body = await readJson(request);
+      const updatedGroup = publicGroup(store.regenerateInvite(group, {
+        expiresInHours: body.expiresInHours,
+        maxUses: body.maxUses
+      }));
+      broadcastRoom(group.id, { type: 'group-updated', group: updatedGroup });
+      return respondJson(response, 200, { group: updatedGroup });
     }
 
     const groupMatch = url.pathname.match(/^\/api\/groups\/([^/]+)$/);
     if (request.method === 'PATCH' && groupMatch) {
       const group = store.findGroupById(groupMatch[1]);
-      if (!group || group.ownerId !== user.id) {
+      if (!isAdministrator(group, user.id)) {
         return respondJson(response, 403, { error: 'Somente o proprietário pode editar este grupo.' });
       }
       const body = await readJson(request);
@@ -106,6 +131,7 @@ const server = http.createServer(async (request, response) => {
       broadcastRoom(group.id, { type: 'group-deleted', groupId: group.id });
       for (const client of clients.values()) {
         if (client.groupId === group.id) {
+          consent.clearUser(client.socket.user.id);
           client.groupId = null;
           client.sharing = false;
           client.sourceName = '';
@@ -122,7 +148,48 @@ const server = http.createServer(async (request, response) => {
         return respondJson(response, 404, { error: 'Grupo não encontrado.' });
       }
       const members = group.memberIds.map((id) => store.findUserById(id)).filter(Boolean).map(publicUser);
-      return respondJson(response, 200, { members });
+      const banned = isAdministrator(group, user.id)
+        ? (group.bannedUserIds || []).map((id) => store.findUserById(id)).filter(Boolean).map(publicUser)
+        : [];
+      return respondJson(response, 200, { members, banned });
+    }
+
+    const memberMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/members\/([^/]+)$/);
+    if (request.method === 'DELETE' && memberMatch) {
+      const group = store.findGroupById(memberMatch[1]);
+      if (!isAdministrator(group, user.id)) {
+        return respondJson(response, 403, { error: 'Somente o proprietário pode remover integrantes.' });
+      }
+      const targetId = memberMatch[2];
+      if (group.ownerId !== user.id && isAdministrator(group, targetId)) {
+        return respondJson(response, 403, { error: 'Somente o proprietário pode remover outro administrador.' });
+      }
+      if (targetId === group.ownerId) return respondJson(response, 400, { error: 'O proprietário não pode ser removido.' });
+      const body = await readJson(request);
+      const removed = store.removeMember(group, targetId, { ban: Boolean(body.ban) });
+      if (!removed && !body.ban) return respondJson(response, 404, { error: 'Integrante não encontrado.' });
+      removeConnectedMember(group.id, targetId, Boolean(body.ban));
+      broadcastPresence(group.id);
+      return respondJson(response, 200, { ok: true });
+    }
+
+    if (request.method === 'PATCH' && memberMatch) {
+      const group = store.findGroupById(memberMatch[1]);
+      if (!isAdministrator(group, user.id)) {
+        return respondJson(response, 403, { error: 'Somente o proprietário pode desbloquear integrantes.' });
+      }
+      const body = await readJson(request);
+      if (body.action === 'role') {
+        if (group.ownerId !== user.id) return respondJson(response, 403, { error: 'Somente o proprietário pode atribuir administradores.' });
+        if (!store.setAdministrator(group, memberMatch[2], body.administrator === true)) {
+          return respondJson(response, 400, { error: 'Integrante inválido para esta função.' });
+        }
+        broadcastRoom(group.id, { type: 'group-updated', group: publicGroup(group) });
+        return respondJson(response, 200, { group: publicGroup(group) });
+      }
+      if (body.action !== 'unban') return respondJson(response, 400, { error: 'Ação inválida.' });
+      store.unbanMember(group, memberMatch[2]);
+      return respondJson(response, 200, { ok: true });
     }
 
     return respondJson(response, 404, { error: 'Rota não encontrada.' });
@@ -155,7 +222,11 @@ server.on('upgrade', (request, socket, head) => {
 websocketServer.on('connection', (socket) => {
   const userId = socket.user.id;
   const previous = clients.get(userId);
-  if (previous) previous.socket.close(4001, 'Nova sessão iniciada');
+  if (previous) {
+    consent.clearUser(userId);
+    broadcastRoom(previous.groupId, { type: 'participant-left', participantId: userId });
+    previous.socket.close(4001, 'Nova sessão iniciada');
+  }
   clients.set(userId, {
     socket,
     groupId: null,
@@ -163,6 +234,10 @@ websocketServer.on('connection', (socket) => {
     sourceName: '',
     shareQuality: '',
     sharingAudio: false,
+    controlCapable: false,
+    approvedControllers: new Set(),
+    realtimeWindowStartedAt: Date.now(),
+    realtimeMessageCount: 0,
     alive: true
   });
 
@@ -172,6 +247,7 @@ websocketServer.on('connection', (socket) => {
   });
 
   socket.on('message', (raw) => {
+    if (clients.get(userId)?.socket !== socket) return;
     try {
       const message = JSON.parse(raw.toString());
       handleSocketMessage(userId, message);
@@ -184,7 +260,9 @@ websocketServer.on('connection', (socket) => {
     const client = clients.get(userId);
     if (!client || client.socket !== socket) return;
     const oldGroupId = client.groupId;
+    consent.clearUser(userId);
     clients.delete(userId);
+    for (const otherClient of clients.values()) otherClient.approvedControllers.delete(userId);
     if (oldGroupId) broadcastRoom(oldGroupId, { type: 'participant-left', participantId: userId });
     broadcastPresence(oldGroupId);
   });
@@ -195,6 +273,7 @@ websocketServer.on('connection', (socket) => {
 function handleSocketMessage(userId, message) {
   const client = clients.get(userId);
   if (!client) return;
+  if (['annotation', 'control-input'].includes(message.type) && !allowRealtimeMessage(client)) return;
 
   if (message.type === 'join-group') {
     const group = store.findGroupById(String(message.groupId || ''));
@@ -203,40 +282,107 @@ function handleSocketMessage(userId, message) {
     }
 
     const oldGroupId = client.groupId;
+    consent.clearUser(userId);
+    if (oldGroupId && oldGroupId !== group.id) broadcastRoom(oldGroupId, { type: 'participant-left', participantId: userId });
     client.groupId = group.id;
     client.sharing = false;
     client.sourceName = '';
     client.shareQuality = '';
     client.sharingAudio = false;
+    client.controlCapable = false;
+    client.approvedControllers.clear();
     if (oldGroupId && oldGroupId !== group.id) broadcastPresence(oldGroupId);
     broadcastPresence(group.id);
     return;
   }
 
   if (!client.groupId) return;
+  if (!store.findGroupById(client.groupId)?.memberIds.includes(userId)) return;
 
   if (message.type === 'share-started') {
     client.sharing = true;
     client.sourceName = String(message.sourceName || 'Tela');
     client.shareQuality = String(message.quality || 'Automática').slice(0, 32);
     client.sharingAudio = Boolean(message.audio);
+    client.controlCapable = Boolean(message.controlCapable);
     broadcastPresence(client.groupId);
     return;
   }
 
   if (message.type === 'share-stopped') {
+    consent.clearUser(userId);
     client.sharing = false;
     client.sourceName = '';
     client.shareQuality = '';
     client.sharingAudio = false;
+    client.controlCapable = false;
+    client.approvedControllers.clear();
     broadcastRoom(client.groupId, { type: 'share-stopped', participantId: userId });
     broadcastPresence(client.groupId);
+    return;
+  }
+
+  if (message.type === 'annotation') {
+    const stream = clients.get(String(message.targetId || ''));
+    if (!stream || stream.groupId !== client.groupId || !stream.sharing) return;
+    const action = ['clear', 'cursor'].includes(message.action) ? message.action : 'stroke';
+    const point = message.point && Number.isFinite(message.point.x) && Number.isFinite(message.point.y)
+      ? { x: clamp(message.point.x, 0, 1), y: clamp(message.point.y, 0, 1), down: Boolean(message.point.down) }
+      : null;
+    if (action !== 'clear' && !point) return;
+    broadcastRoom(client.groupId, { type: 'annotation', streamId: String(message.targetId), senderId: userId, action, point });
+    return;
+  }
+
+  if (['control-request', 'record-request'].includes(message.type)) {
+    const target = clients.get(String(message.targetId || ''));
+    const kind = message.type.split('-')[0];
+    if (!target || target.groupId !== client.groupId || !target.sharing ||
+        (kind === 'control' && !target.controlCapable)) return;
+    if (consent.request(kind, target.socket.user.id, userId, message.requestId)) {
+      send(target.socket, { type: message.type, senderId: userId, requestId: message.requestId });
+    }
+    return;
+  }
+
+  if (['control-response', 'record-response'].includes(message.type)) {
+    const controllerId = String(message.targetId || '');
+    const controller = clients.get(controllerId);
+    const kind = message.type.split('-')[0];
+    if (!controller || controller.groupId !== client.groupId || !client.sharing ||
+        (kind === 'control' && !client.controlCapable)) return;
+    if (!consent.respond(kind, userId, controllerId, message.requestId, message.accepted === true)) return;
+    send(controller.socket, { type: message.type, requestId: message.requestId, senderId: userId, accepted: message.accepted === true });
+    return;
+  }
+
+  if (message.type === 'control-input') {
+    const target = clients.get(String(message.targetId || ''));
+    if (!target || !target.sharing || target.groupId !== client.groupId || !consent.allowed('control', target.socket.user.id, userId)) return;
+    const input = sanitizeControlInput(message.input);
+    if (input) send(target.socket, { type: 'control-input', senderId: userId, input });
+    return;
+  }
+
+  if (['control-stop', 'record-stop', 'control-revoke', 'record-revoke'].includes(message.type)) {
+    const target = clients.get(String(message.targetId || ''));
+    if (target?.groupId === client.groupId) {
+      const [kind, action] = message.type.split('-');
+      const publisher = action === 'revoke' ? userId : target.socket.user.id;
+      const viewer = action === 'revoke' ? target.socket.user.id : userId;
+      consent.revoke(kind, publisher, viewer);
+      send(target.socket, { type: message.type, senderId: userId });
+    }
     return;
   }
 
   if (['watch-request', 'offer', 'answer', 'ice-candidate', 'watch-stopped'].includes(message.type)) {
     const target = clients.get(String(message.targetId || ''));
     if (!target || target.groupId !== client.groupId) return;
+    if (message.type === 'watch-stopped') {
+      consent.revoke('control', target.socket.user.id, userId);
+      consent.revoke('record', target.socket.user.id, userId);
+    }
     send(target.socket, { ...message, senderId: userId, targetId: undefined });
   }
 }
@@ -252,7 +398,8 @@ function broadcastPresence(groupId) {
       sharing: client.sharing,
       sourceName: client.sourceName,
       shareQuality: client.shareQuality,
-      sharingAudio: client.sharingAudio
+      sharingAudio: client.sharingAudio,
+      controlCapable: client.controlCapable
     });
   }
   broadcastRoom(groupId, { type: 'presence', participants });
@@ -279,7 +426,66 @@ function publicUser(user) {
 }
 
 function publicGroup(group) {
-  return { id: group.id, name: group.name, inviteCode: group.inviteCode, ownerId: group.ownerId };
+  return {
+    id: group.id,
+    name: group.name,
+    inviteCode: group.inviteCode,
+    ownerId: group.ownerId,
+    adminIds: group.adminIds || [],
+    inviteExpiresAt: group.inviteExpiresAt || null,
+    inviteMaxUses: group.inviteMaxUses || null,
+    inviteUseCount: group.inviteUseCount || 0
+  };
+}
+
+function isAdministrator(group, userId) {
+  return Boolean(group && (group.ownerId === userId || group.adminIds?.includes(userId)));
+}
+
+function removeConnectedMember(groupId, userId, banned) {
+  consent.clearUser(userId);
+  const target = clients.get(userId);
+  if (!target || target.groupId !== groupId) return;
+  send(target.socket, { type: 'member-removed', groupId, banned });
+  broadcastRoom(groupId, { type: 'participant-left', participantId: userId });
+  target.groupId = null;
+  target.sharing = false;
+  target.sourceName = '';
+  target.shareQuality = '';
+  target.sharingAudio = false;
+  target.controlCapable = false;
+  target.approvedControllers.clear();
+}
+
+function sanitizeControlInput(input) {
+  if (!input || typeof input !== 'object') return null;
+  if (input.type === 'move') {
+    const x = Number(input.x);
+    const y = Number(input.y);
+    return Number.isFinite(x) && Number.isFinite(y) ? { type: 'move', x: clamp(x, 0, 1), y: clamp(y, 0, 1) } : null;
+  }
+  if (input.type === 'mouse') return { type: 'mouse', button: input.button === 'right' ? 'right' : 'left', down: Boolean(input.down) };
+  if (input.type === 'key') {
+    const keyCode = Math.round(Number(input.keyCode));
+    return Number.isInteger(keyCode) && keyCode >= 8 && keyCode <= 255 && ![91, 92].includes(keyCode)
+      ? { type: 'key', keyCode, down: Boolean(input.down) }
+      : null;
+  }
+  return null;
+}
+
+function allowRealtimeMessage(client) {
+  const now = Date.now();
+  if (now - client.realtimeWindowStartedAt >= 1_000) {
+    client.realtimeWindowStartedAt = now;
+    client.realtimeMessageCount = 0;
+  }
+  client.realtimeMessageCount += 1;
+  return client.realtimeMessageCount <= 120;
+}
+
+function clamp(value, minimum, maximum) {
+  return Math.min(maximum, Math.max(minimum, Number.isFinite(value) ? value : minimum));
 }
 
 function validateCredentials(username, password) {
@@ -342,8 +548,10 @@ server.listen(PORT, HOST, () => {
 const heartbeat = setInterval(() => {
   for (const [userId, client] of clients) {
     if (!client.alive) {
+      consent.clearUser(userId);
       client.socket.terminate();
       clients.delete(userId);
+      if (client.groupId) broadcastRoom(client.groupId, { type: 'participant-left', participantId: userId });
       if (client.groupId) broadcastPresence(client.groupId);
       continue;
     }

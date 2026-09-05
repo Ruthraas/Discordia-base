@@ -10,9 +10,30 @@ Envie aos seus amigos somente este link:
 https://github.com/Ruthraas/Discordia/releases/latest
 ```
 
-Na página, a pessoa baixa `Discordia-Setup-0.4.2.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
+Na página, a pessoa baixa `Discordia-Setup-0.5.0.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
 
-A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.4.2` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**. Não é necessário enviar outro `.exe` manualmente.
+A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.0` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**. Não é necessário enviar outro `.exe` manualmente.
+
+## Novidades da versão 0.5.0
+
+- convite inteligente `discordia://` com IP Radmin e grupo em um único link, QR Code e entrada automática depois do login;
+- histórico de servidores com favoritos;
+- diagnóstico de latência, oscilação, falhas de resposta e estado das conexões WebRTC, com exportação em JSON;
+- qualidade automática que altera bitrate e FPS separadamente para cada pessoa assistindo;
+- volume e mute por transmissão, mute global, Picture-in-Picture e layouts para 1, 2, 4 ou 6 telas;
+- gravação local em WebM somente após autorização de quem está transmitindo;
+- anotações compartilhadas sobre as transmissões;
+- controle remoto opcional para tela inteira, com pedido explícito, autorização por sessão e encerramento com `Esc`;
+- convites revogáveis, temporários e com limite de usos;
+- remoção, bloqueio e desbloqueio de integrantes por administradores;
+- notificações de novas transmissões e atalhos globais;
+- atualização do Electron e auditoria das dependências sem vulnerabilidades conhecidas.
+
+Atualize o anfitrião e os convidados para usar os novos recursos. [Leia as notas da versão e seus limites](docs/releases/0.5.0.md).
+
+O teste HTTP mede respostas ao anfitrião e não determina sozinho a capacidade para 1080p60. O controle remoto é experimental, depende das permissões do Windows e fica limitado a telas inteiras; use Ctrl+Shift+X no anfitrião para revogar imediatamente. A gravação exige autorização e salva em WebM diretamente no disco. Desenhos desaparecem em 15 segundos; o apontador desaparece ao ficar parado.
+
+Para verificar o projeto: npm test valida o servidor e as regras; npm run test:collaboration conecta duas janelas com transmissão sintética, gravação real em WebM e autorização/revogação de controle sem enviar comandos ao desktop.
 
 ## Correção da versão 0.4.2
 
@@ -69,7 +90,7 @@ Antes de abrir o Discordia, clique com o botão direito no computador anfitrião
 
 ### 2. Iniciar o servidor no computador anfitrião
 
-1. Instale e abra o `Discordia-Setup-0.4.2.exe`.
+1. Instale e abra o `Discordia-Setup-0.5.0.exe`.
 2. Na tela inicial, escolha **Hospedar neste PC**.
 3. O Discordia localizará o adaptador Radmin e mostrará algo como `Servidor ativo em 26.123.45.67:3210`.
 4. Se o Firewall do Windows perguntar, permita o Discordia na rede usada pelo Radmin. Não é necessário desligar o firewall.
@@ -86,7 +107,7 @@ Na primeira vez, o anfitrião precisa clicar em **Hospedar neste PC**. O Discord
 
 ### 4. Conectar o computador do amigo
 
-1. Instale e abra o mesmo `Discordia-Setup-0.4.2.exe`.
+1. Instale e abra o mesmo `Discordia-Setup-0.5.0.exe`.
 2. Escolha **Entrar em um servidor**.
 3. No campo **IP do anfitrião no Radmin**, digite o IP `26.x.x.x` recebido.
 4. Clique em **Criar conta** e escolha o próprio nome de usuário e senha.
@@ -118,7 +139,7 @@ Para publicar uma versão futura:
 4. O workflow envia os três arquivos exigidos pelo atualizador: o `.exe`, o `.blockmap` e o `latest.yml`.
 5. Quem já tem o Discordia instalado recebe a nova versão dentro do próprio aplicativo.
 
-Exemplo para passar de `0.4.2` para `0.4.3`:
+Exemplo para passar de `0.5.0` para `0.5.1`:
 
 ```powershell
 npm.cmd version patch

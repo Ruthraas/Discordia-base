@@ -1,0 +1,80 @@
+(function initializeAdvancedFeatures(root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  if (root) root.DiscordiaAdvanced = api;
+})(typeof window !== 'undefined' ? window : null, () => {
+  function normalizeInviteCode(value) {
+    if (typeof value !== 'string' || value.length > 1000) return '';
+    const link = value.match(/discordia:\/\/(?:join|entrar)\?[^\s]+/i);
+    if (link) {
+      try {
+        const url = new URL(link[0]);
+        return normalizeInviteCode(url.searchParams.get('code') || url.searchParams.get('grupo'));
+      } catch { return ''; }
+    }
+    const input = value.trim().toUpperCase();
+    const direct = input.replace(/[\s-]+/g, '');
+    if (/^[A-F0-9]{10}$/.test(direct)) return direct;
+    const embedded = input.match(/(?:^|[^A-Z0-9])([A-F0-9]{5}[\s-]?[A-F0-9]{5})(?![A-Z0-9])/);
+    return embedded ? embedded[1].replace(/[\s-]+/g, '') : '';
+  }
+
+  function parseSmartInvite(value) {
+    const raw = String(value || '').trim();
+    const match = raw.match(/discordia:\/\/(?:join|entrar)\?[^\s]+/i);
+    if (!match) return null;
+    try {
+      const url = new URL(match[0]);
+      const host = url.searchParams.get('host') || '';
+      const code = normalizeInviteCode(url.searchParams.get('code') || url.searchParams.get('grupo'));
+      if (!isAllowedHost(host) || !code) return null;
+      return { host: host === 'localhost' ? '127.0.0.1' : host, code };
+    } catch {
+      return null;
+    }
+  }
+
+  function buildSmartInvite(host, code) {
+    const safeHost = String(host || '').trim();
+    const safeCode = normalizeInviteCode(code);
+    if (!isAllowedHost(safeHost) || !safeCode) return '';
+    return `discordia://join?host=${encodeURIComponent(safeHost)}&code=${safeCode}`;
+  }
+
+  function summarizeLatency(samples) {
+    const valid = samples.filter((sample) => Number.isFinite(sample));
+    const loss = samples.length ? Math.round(((samples.length - valid.length) / samples.length) * 100) : 100;
+    if (!valid.length) return { average: null, jitter: null, loss, quality: 'offline' };
+    const average = valid.reduce((sum, value) => sum + value, 0) / valid.length;
+    const jitter = valid.length > 1
+      ? valid.slice(1).reduce((sum, value, index) => sum + Math.abs(value - valid[index]), 0) / (valid.length - 1)
+      : 0;
+    const quality = loss > 15 || average > 180 || jitter > 70
+      ? 'unstable'
+      : loss > 3 || average > 90 || jitter > 30 ? 'good' : 'excellent';
+    return { average: Math.round(average), jitter: Math.round(jitter), loss, quality };
+  }
+
+  function chooseAdaptiveTier(metrics = {}) {
+    const bitrate = Number(metrics.availableBitrate) || Infinity;
+    const rtt = Number(metrics.rtt) || 0;
+    const loss = Number(metrics.loss) || 0;
+    if (loss >= 0.08 || rtt >= 0.24 || bitrate < 3_200_000) return 'data';
+    if (loss >= 0.025 || rtt >= 0.12 || bitrate < 6_500_000) return 'balanced';
+    return 'max';
+  }
+
+  function isAllowedHost(host) {
+    if (host === 'localhost' || host === '127.0.0.1') return true;
+    if (!/^26(?:\.\d{1,3}){3}$/.test(host)) return false;
+    const parts = String(host).split('.').map(Number);
+    return parts.length === 4 && parts[0] === 26 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255);
+  }
+
+  function videoArea(width, height, videoWidth, videoHeight) {
+    const ratio = Math.min(width / (videoWidth || width), height / (videoHeight || height));
+    const w = (videoWidth || width) * ratio, h = (videoHeight || height) * ratio;
+    return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
+  }
+  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, isAllowedHost, videoArea };
+});

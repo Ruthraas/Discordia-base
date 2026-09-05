@@ -1,6 +1,6 @@
 {
   "name": "discordia",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "Grupos privados para compartilhar janelas e telas com amigos.",
   "main": "electron/main.js",
   "author": "Discordia",
@@ -16,6 +16,8 @@
     "server": "node server/server.js",
     "dev": "concurrently -k -n SERVIDOR,APP -c blue,magenta \"npm:server\" \"wait-on tcp:3210 && npm run start\"",
     "test": "node --test tests/*.test.js",
+    "test:collaboration": "electron tests/collaboration-smoke.js",
+    "test:ui": "electron tests/ui-smoke.js",
     "icon": "electron scripts/generate-icon.js",
     "dist": "electron-builder --win nsis --publish never",
     "dist:portable": "electron-builder --win portable",
@@ -23,17 +25,26 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
+    "qrcode": "^1.5.4",
     "ws": "^8.18.3"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
-    "electron": "^38.2.0",
+    "electron": "^44.2.0",
     "electron-builder": "^26.0.12",
     "wait-on": "^8.0.4"
   },
   "build": {
     "appId": "com.discordia.app",
     "productName": "Discordia",
+    "protocols": [
+      {
+        "name": "Convite inteligente Discordia",
+        "schemes": [
+          "discordia"
+        ]
+      }
+    ],
     "asar": true,
     "compression": "maximum",
     "electronLanguages": [
@@ -46,6 +57,7 @@
       "electron/**/*",
       "client/**/*",
       "server/**/*",
+      "!server/data/**/*",
       "package.json"
     ],
     "publish": [
