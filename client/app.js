@@ -6,7 +6,7 @@ const QUALITY_PRESETS = {
   balanced: { label: 'Nítida · 1080p 30', badge: '1080P', description: 'Texto nítido com upload moderado', width: 1920, height: 1080, fps: 30, bitrate: 5_000_000, degradation: 'maintain-resolution' },
   max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Máxima fluidez para conexões rápidas', width: 1920, height: 1080, fps: 60, bitrate: 9_000_000, degradation: 'balanced' }
 };
-const DEFAULT_THEME = { accent: '#c8ff3d', base: '#090b0f', grain: 32 };
+const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', grain: 18 };
 
 const elements = {
   splashView: document.querySelector('#splash-view'),
@@ -85,6 +85,7 @@ const elements = {
   deleteGroupButton: document.querySelector('#delete-group-button'),
   manageGroupError: document.querySelector('#manage-group-error'),
   settingsButton: document.querySelector('#settings-button'),
+  compactSidebarButton: document.querySelector('#compact-sidebar-button'),
   settingsModal: document.querySelector('#settings-modal'),
   accentColor: document.querySelector('#accent-color'),
   baseColor: document.querySelector('#base-color'),
@@ -126,7 +127,7 @@ const state = {
   minimizedIds: new Set(),
   focusedId: null,
   viewMode: 'focus',
-  updateStatus: { state: 'idle', currentVersion: '0.4.0' }
+  updateStatus: { state: 'idle', currentVersion: '0.4.1' }
 };
 
 function showAuthCredentials(mode) {
@@ -331,6 +332,7 @@ function renderGroups() {
   for (const group of state.groups) {
     const button = document.createElement('button');
     button.type = 'button';
+    button.title = group.name;
     button.className = `group-item${state.activeGroup?.id === group.id ? ' active' : ''}`;
     const icon = document.createElement('span');
     icon.className = 'group-icon';
@@ -1103,6 +1105,14 @@ function loadTheme() {
   catch { applyTheme(DEFAULT_THEME, false); }
 }
 
+function setCompactSidebar(compact, persist = true) {
+  elements.appView.classList.toggle('sidebar-compact', compact);
+  elements.compactSidebarButton.textContent = compact ? '◨' : '◧';
+  elements.compactSidebarButton.title = compact ? 'Expandir barra de espaços' : 'Recolher barra de espaços';
+  elements.compactSidebarButton.setAttribute('aria-label', elements.compactSidebarButton.title);
+  if (persist) localStorage.setItem('discordia-compact-sidebar', compact ? 'true' : 'false');
+}
+
 function readThemeControls() {
   applyTheme({ accent: elements.accentColor.value, base: elements.baseColor.value, grain: Number(elements.grainIntensity.value) });
 }
@@ -1147,6 +1157,7 @@ elements.confirmShareButton.addEventListener('click', () => {
 elements.focusViewButton.addEventListener('click', () => setViewMode('focus'));
 elements.gridViewButton.addEventListener('click', () => setViewMode('grid'));
 elements.settingsButton.addEventListener('click', () => openModal(elements.settingsModal));
+elements.compactSidebarButton.addEventListener('click', () => setCompactSidebar(!elements.appView.classList.contains('sidebar-compact')));
 elements.accentColor.addEventListener('input', readThemeControls);
 elements.baseColor.addEventListener('input', readThemeControls);
 elements.grainIntensity.addEventListener('input', readThemeControls);
@@ -1187,6 +1198,7 @@ function wait(milliseconds) { return new Promise((resolve) => setTimeout(resolve
 
 async function boot() {
   loadTheme();
+  setCompactSidebar(localStorage.getItem('discordia-compact-sidebar') === 'true', false);
   selectQuality('auto');
   if (window.discordiaDesktop?.platform && window.discordiaDesktop.platform !== 'win32') {
     elements.shareAudio.disabled = true;

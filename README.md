@@ -10,9 +10,17 @@ Envie aos seus amigos somente este link:
 https://github.com/Ruthraas/Discordia/releases/latest
 ```
 
-Na página, a pessoa baixa `Discordia-Setup-0.4.0.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
+Na página, a pessoa baixa `Discordia-Setup-0.4.1.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
 
-A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.4.0` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**. Não é necessário enviar outro `.exe` manualmente.
+A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.4.1` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**. Não é necessário enviar outro `.exe` manualmente.
+
+## Refinamento visual da versão 0.4.1
+
+- retorno à paleta preta/cinza com verde suave do Discordia original;
+- grupos organizados como workspaces em uma sidebar vertical;
+- modo compacto inspirado em navegadores minimalistas, reduzindo a sidebar a uma faixa de ícones;
+- palco maior, superfícies discretas, cantos menores e menos peso visual;
+- todas as modalidades de transmissão, grupos e personalização da versão 0.4.0 foram preservadas.
 
 ## Novidades da versão 0.4.0
 
@@ -54,7 +62,7 @@ Antes de abrir o Discordia, clique com o botão direito no computador anfitrião
 
 ### 2. Iniciar o servidor no computador anfitrião
 
-1. Instale e abra o `Discordia-Setup-0.4.0.exe`.
+1. Instale e abra o `Discordia-Setup-0.4.1.exe`.
 2. Na tela inicial, escolha **Hospedar neste PC**.
 3. O Discordia localizará o adaptador Radmin e mostrará algo como `Servidor ativo em 26.123.45.67:3210`.
 4. Se o Firewall do Windows perguntar, permita o Discordia na rede usada pelo Radmin. Não é necessário desligar o firewall.
@@ -71,7 +79,7 @@ Na primeira vez, o anfitrião precisa clicar em **Hospedar neste PC**. O Discord
 
 ### 4. Conectar o computador do amigo
 
-1. Instale e abra o mesmo `Discordia-Setup-0.4.0.exe`.
+1. Instale e abra o mesmo `Discordia-Setup-0.4.1.exe`.
 2. Escolha **Entrar em um servidor**.
 3. No campo **IP do anfitrião no Radmin**, digite o IP `26.x.x.x` recebido.
 4. Clique em **Criar conta** e escolha o próprio nome de usuário e senha.
@@ -103,7 +111,7 @@ Para publicar uma versão futura:
 4. O workflow envia os três arquivos exigidos pelo atualizador: o `.exe`, o `.blockmap` e o `latest.yml`.
 5. Quem já tem o Discordia instalado recebe a nova versão dentro do próprio aplicativo.
 
-Exemplo para passar de `0.4.0` para `0.4.1`:
+Exemplo para passar de `0.4.1` para `0.4.2`:
 
 ```powershell
 npm.cmd version patch

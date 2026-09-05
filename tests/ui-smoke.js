@@ -4,8 +4,8 @@ const { app, BrowserWindow, desktopCapturer, ipcMain } = require('electron');
 
 app.whenReady().then(async () => {
   ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
-  ipcMain.handle('app:version', () => '0.4.0');
-  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.4.0' }));
+  ipcMain.handle('app:version', () => '0.4.1');
+  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.4.1' }));
   const window = new BrowserWindow({
     width: 1280,
     height: 780,
@@ -68,6 +68,13 @@ app.whenReady().then(async () => {
   const studioPath = path.join(artifactsDirectory, 'studio.png');
   fs.writeFileSync(studioPath, studioImage.toPNG());
 
+  await window.webContents.executeJavaScript("document.querySelector('#compact-sidebar-button').click()");
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const compactImage = await window.webContents.capturePage();
+  const compactPath = path.join(artifactsDirectory, 'studio-compact.png');
+  fs.writeFileSync(compactPath, compactImage.toPNG());
+  await window.webContents.executeJavaScript("document.querySelector('#compact-sidebar-button').click()");
+
   await window.webContents.executeJavaScript(`(() => {
     const makeThumbnail = (label, color) => {
       const canvas = document.createElement('canvas');
@@ -107,7 +114,7 @@ app.whenReady().then(async () => {
     types: ['screen', 'window'],
     thumbnailSize: { width: 0, height: 0 }
   });
-  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, sourcePath, captureSourcesFound: sources.length, uiState }));
+  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, compactPath, sourcePath, captureSourcesFound: sources.length, uiState }));
   window.destroy();
   app.quit();
 }).catch((error) => {
