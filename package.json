@@ -17,7 +17,7 @@
     "dev": "concurrently -k -n SERVIDOR,APP -c blue,magenta \"npm:server\" \"wait-on tcp:3210 && npm run start\"",
     "test": "node --test tests/*.test.js",
     "icon": "electron scripts/generate-icon.js",
-    "dist": "electron-builder --win nsis",
+    "dist": "electron-builder --win nsis --publish never",
     "dist:portable": "electron-builder --win portable",
     "release": "electron-builder --win nsis --publish always"
   },
