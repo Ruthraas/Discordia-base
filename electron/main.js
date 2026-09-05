@@ -5,11 +5,14 @@ const { initializeUpdater, registerUpdaterIpc } = require('./updater');
 
 let mainWindow;
 let selectedCaptureSourceId = null;
+let selectedCaptureAudio = false;
 const embeddedServerPort = Number(process.env.DISCORDIA_PORT || 3210);
 
 // O Discordia usa a LAN virtual confiável do Radmin VPN. O WebRTC precisa ver
 // o endereço real do adaptador 26/8, em vez de substituí-lo por um nome mDNS.
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+// Mantém a captura e as conexões WebRTC ativas quando a janela é minimizada.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -30,7 +33,8 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      backgroundThrottling: false
     }
   });
 
@@ -43,7 +47,9 @@ app.whenReady().then(() => {
     try {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
       const selected = sources.find((source) => source.id === selectedCaptureSourceId);
-      callback(selected ? { video: selected } : {});
+      callback(selected
+        ? { video: selected, ...(selectedCaptureAudio && process.platform === 'win32' ? { audio: 'loopback' } : {}) }
+        : {});
     } catch {
       callback({});
     }
@@ -65,8 +71,9 @@ app.whenReady().then(() => {
     }));
   });
 
-  ipcMain.handle('capture:select-source', (_event, sourceId) => {
+  ipcMain.handle('capture:select-source', (_event, sourceId, includeAudio = false) => {
     selectedCaptureSourceId = typeof sourceId === 'string' ? sourceId : null;
+    selectedCaptureAudio = Boolean(includeAudio);
     return true;
   });
 

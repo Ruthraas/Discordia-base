@@ -10,9 +10,23 @@ Envie aos seus amigos somente este link:
 https://github.com/Ruthraas/Discordia/releases/latest
 ```
 
-Na página, a pessoa baixa `Discordia-Setup-0.3.0.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
+Na página, a pessoa baixa `Discordia-Setup-0.4.0.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
 
-Essa versão `0.3.0` é a instalação inicial com atualização automática. Depois dela, o próprio aplicativo consulta as versões publicadas no GitHub, mostra o progresso e oferece **Reiniciar e instalar**. Não será necessário mandar outro `.exe` manualmente.
+A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.4.0` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**. Não é necessário enviar outro `.exe` manualmente.
+
+## Novidades da versão 0.4.0
+
+- interface completamente redesenhada como um estúdio de transmissão, com navegação e ações no topo;
+- bolhas animadas mostrando quem está conectado e quem está ao vivo;
+- áudio do computador opcional durante o compartilhamento no Windows;
+- quatro perfis de qualidade: automática, 720p30, 1080p30 e 1080p60;
+- controle de bitrate e adaptação do WebRTC às condições de cada conexão;
+- modo foco e modo multitelas, com até seis transmissões simultâneas;
+- controles para destacar, minimizar, restaurar, fechar e colocar cada transmissão em tela cheia;
+- edição e exclusão de grupos pelo proprietário;
+- cores de destaque e fundo personalizáveis;
+- intensidade da textura granulada configurável;
+- reconexão progressiva, recuperação de conexões WebRTC, fila de candidatos ICE e heartbeat do servidor.
 
 ## Passo a passo completo com o Radmin VPN
 
@@ -40,7 +54,7 @@ Antes de abrir o Discordia, clique com o botão direito no computador anfitrião
 
 ### 2. Iniciar o servidor no computador anfitrião
 
-1. Instale e abra o `Discordia-Setup-0.3.0.exe`.
+1. Instale e abra o `Discordia-Setup-0.4.0.exe`.
 2. Na tela inicial, escolha **Hospedar neste PC**.
 3. O Discordia localizará o adaptador Radmin e mostrará algo como `Servidor ativo em 26.123.45.67:3210`.
 4. Se o Firewall do Windows perguntar, permita o Discordia na rede usada pelo Radmin. Não é necessário desligar o firewall.
@@ -57,7 +71,7 @@ Na primeira vez, o anfitrião precisa clicar em **Hospedar neste PC**. O Discord
 
 ### 4. Conectar o computador do amigo
 
-1. Instale e abra o mesmo `Discordia-Setup-0.3.0.exe`.
+1. Instale e abra o mesmo `Discordia-Setup-0.4.0.exe`.
 2. Escolha **Entrar em um servidor**.
 3. No campo **IP do anfitrião no Radmin**, digite o IP `26.x.x.x` recebido.
 4. Clique em **Criar conta** e escolha o próprio nome de usuário e senha.
@@ -68,12 +82,14 @@ As contas são criadas no servidor do anfitrião. Portanto, cada amigo deve faze
 ### 5. Compartilhar e assistir
 
 1. Qualquer integrante do grupo pode clicar em **Compartilhar tela**.
-2. Escolha **Tela inteira** ou **Janelas**.
-3. Selecione a miniatura desejada e confira o nome da fonte.
-4. Clique em **Iniciar transmissão**.
-5. Os outros integrantes verão o card **Transmitindo** ao lado do nome.
-6. Clique em **Assistir** para abrir aquela transmissão no palco principal.
-7. Use **Parar transmissão** quando terminar.
+2. Escolha **Tela inteira** ou **Janelas** e selecione a miniatura desejada.
+3. Escolha a qualidade. O modo **Auto** permite até Full HD a 60 fps e deixa o WebRTC adaptar o envio à conexão; os outros modos fixam limites mais econômicos ou mais nítidos.
+4. Ative **Áudio do computador** se quiser transmitir também o som do Windows.
+5. Clique em **Iniciar transmissão**.
+6. Os outros integrantes verão a bolha da pessoa e o card marcados como transmissão ao vivo.
+7. Use **Foco** para assistir uma transmissão ou **Multitelas** para acompanhar até seis ao mesmo tempo.
+8. Em cada tela é possível destacar, minimizar, restaurar, abrir em tela cheia ou parar de assistir.
+9. Use **Parar transmissão** quando terminar.
 
 ## Atualizações automáticas pelo GitHub
 
@@ -87,7 +103,7 @@ Para publicar uma versão futura:
 4. O workflow envia os três arquivos exigidos pelo atualizador: o `.exe`, o `.blockmap` e o `latest.yml`.
 5. Quem já tem o Discordia instalado recebe a nova versão dentro do próprio aplicativo.
 
-Exemplo para passar de `0.3.0` para `0.3.1`:
+Exemplo para passar de `0.4.0` para `0.4.1`:
 
 ```powershell
 npm.cmd version patch
@@ -120,12 +136,18 @@ As contas e os grupos ficam no computador anfitrião, em `%APPDATA%\Discordia\se
 - grupos privados com código de convite;
 - presença online;
 - seleção visual entre tela inteira e janelas abertas;
+- áudio do computador opcional no Windows;
+- qualidade ajustável até 1920 × 1080 a 60 fps;
 - várias pessoas podem transmitir simultaneamente;
-- cada integrante escolhe qual transmissão assistir;
+- visualização simultânea de até seis transmissões;
+- modos foco, multitelas, minimizado e tela cheia;
+- edição e exclusão de grupos pelo proprietário;
+- cores e granulação personalizáveis;
 - vídeo WebRTC direto pela rede Radmin;
+- reconexão automática com recuperação de conexão;
 - servidor embutido no mesmo `.exe`;
 - atualização automática por GitHub Releases;
-- tema preto/cinza com textura granulada e abertura animada.
+- tema minimalista personalizável com textura granulada e abertura animada.
 
 ## Desenvolvimento
 
@@ -151,5 +173,6 @@ O instalador será criado dentro da pasta `release`.
 
 - O armazenamento usa um arquivo JSON, adequado para grupos pequenos.
 - Cada espectador recebe uma conexão direta; o upload do transmissor cresce conforme mais amigos assistem.
-- A transmissão inclui vídeo da tela, sem microfone, câmera ou áudio do computador.
+- A transmissão não inclui microfone ou câmera. O áudio compartilhado é somente o áudio do computador e pode ser desligado antes de iniciar.
+- A captura direta de áudio do computador desta versão é destinada ao Windows.
 - O instalador sem certificado pode exibir o aviso de “Editor desconhecido” do Windows.

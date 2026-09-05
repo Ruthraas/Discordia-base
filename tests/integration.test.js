@@ -32,6 +32,12 @@ test('fluxo completo: contas, convite, presença e pedido para assistir', async 
   const joined = await post(baseUrl, '/api/groups/join', { inviteCode: created.group.inviteCode }, friend.token);
   assert.equal(joined.group.id, created.group.id);
 
+  const forbiddenRename = await request(baseUrl, `/api/groups/${created.group.id}`, 'PATCH', { name: 'Invasão' }, friend.token);
+  assert.equal(forbiddenRename.response.status, 403);
+  const renamed = await request(baseUrl, `/api/groups/${created.group.id}`, 'PATCH', { name: 'Amigos online' }, owner.token);
+  assert.equal(renamed.response.ok, true);
+  assert.equal(renamed.result.group.name, 'Amigos online');
+
   const ownerSocket = await connectWebSocket(port, owner.token);
   const friendSocket = await connectWebSocket(port, friend.token);
   sockets.push(ownerSocket, friendSocket);
@@ -47,14 +53,26 @@ test('fluxo completo: contas, convite, presença e pedido para assistir', async 
   const friendSeesShare = waitForMessage(friendSocket, (message) =>
     message.type === 'presence' && message.participants.some((participant) => participant.id === owner.user.id && participant.sharing)
   );
-  ownerSocket.send(JSON.stringify({ type: 'share-started', sourceName: 'Tela 1' }));
-  await friendSeesShare;
+  ownerSocket.send(JSON.stringify({ type: 'share-started', sourceName: 'Tela 1', quality: 'Fluida · 1080p 60', audio: true }));
+  const sharePresence = await friendSeesShare;
+  const ownerPresence = sharePresence.participants.find((participant) => participant.id === owner.user.id);
+  assert.equal(ownerPresence.shareQuality, 'Fluida · 1080p 60');
+  assert.equal(ownerPresence.sharingAudio, true);
 
   const ownerGetsRequest = waitForMessage(ownerSocket, (message) =>
     message.type === 'watch-request' && message.senderId === friend.user.id
   );
   friendSocket.send(JSON.stringify({ type: 'watch-request', targetId: owner.user.id }));
   await ownerGetsRequest;
+
+  const friendSeesDeletion = waitForMessage(friendSocket, (message) =>
+    message.type === 'group-deleted' && message.groupId === created.group.id
+  );
+  const deleted = await request(baseUrl, `/api/groups/${created.group.id}`, 'DELETE', null, owner.token);
+  assert.equal(deleted.response.ok, true);
+  await friendSeesDeletion;
+  const friendGroups = await get(baseUrl, '/api/groups', friend.token);
+  assert.deepEqual(friendGroups.groups, []);
 });
 
 async function post(baseUrl, route, body, token) {
@@ -75,6 +93,15 @@ async function get(baseUrl, route, token) {
   const result = await response.json();
   assert.equal(response.ok, true, result.error);
   return result;
+}
+
+async function request(baseUrl, route, method, body, token) {
+  const response = await fetch(`${baseUrl}${route}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  return { response, result: await response.json() };
 }
 
 async function connectWebSocket(port, token) {

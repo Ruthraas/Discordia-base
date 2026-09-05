@@ -18,6 +18,11 @@ test('cria usuário, grupo e entrada por convite', (context) => {
   store.joinGroup(group, friend.id);
   assert.deepEqual(store.groupsForUser(friend.id).map((item) => item.id), [group.id]);
 
+  store.renameGroup(group, 'Noite de jogos');
+  assert.equal(store.findGroupById(group.id).name, 'Noite de jogos');
+
   const reloaded = new Store(path.join(temporaryDirectory, 'data.json'));
   assert.equal(reloaded.findGroupById(group.id).memberIds.includes(friend.id), true);
+  assert.equal(reloaded.deleteGroup(group.id), true);
+  assert.equal(reloaded.findGroupById(group.id), undefined);
 });

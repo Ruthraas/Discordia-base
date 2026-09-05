@@ -4,8 +4,8 @@ const { app, BrowserWindow, desktopCapturer, ipcMain } = require('electron');
 
 app.whenReady().then(async () => {
   ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
-  ipcMain.handle('app:version', () => '0.3.0');
-  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.3.0' }));
+  ipcMain.handle('app:version', () => '0.4.0');
+  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.4.0' }));
   const window = new BrowserWindow({
     width: 1280,
     height: 780,
@@ -38,6 +38,63 @@ app.whenReady().then(async () => {
   const credentialsImage = await window.webContents.capturePage();
   const credentialsPath = path.join(artifactsDirectory, 'login-credentials.png');
   fs.writeFileSync(credentialsPath, credentialsImage.toPNG());
+
+  await window.webContents.executeJavaScript(`(() => {
+    state.user = { id: 'owner', username: 'Arthur' };
+    state.groups = [{ id: 'grupo-1', name: 'Madrugada', inviteCode: 'A1B2C3D4E5', ownerId: 'owner' }];
+    state.activeGroup = state.groups[0];
+    state.participants = [
+      { id: 'owner', username: 'Arthur', sharing: false },
+      { id: 'luna', username: 'Luna', sharing: true, sourceName: 'Cyberpunk 2077', shareQuality: 'Fluida · 1080p 60', sharingAudio: true },
+      { id: 'nox', username: 'Nox', sharing: true, sourceName: 'Tela principal', shareQuality: 'Nítida · 1080p 30', sharingAudio: false },
+      { id: 'bia', username: 'Bia', sharing: false }
+    ];
+    document.querySelector('#auth-view').classList.add('hidden');
+    document.querySelector('#app-view').classList.remove('hidden');
+    document.querySelector('#empty-state').classList.add('hidden');
+    document.querySelector('#room-view').classList.remove('hidden');
+    document.querySelector('#profile-name').textContent = state.user.username;
+    document.querySelector('#profile-avatar').textContent = 'A';
+    document.querySelector('#group-title').textContent = state.activeGroup.name;
+    document.querySelector('#group-subtitle').textContent = 'CONVITE A1B2C3D4E5';
+    document.querySelector('#copy-invite-button').classList.remove('hidden');
+    document.querySelector('#manage-group-button').classList.remove('hidden');
+    renderGroups();
+    renderParticipants();
+    renderStreamGrid();
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  const studioImage = await window.webContents.capturePage();
+  const studioPath = path.join(artifactsDirectory, 'studio.png');
+  fs.writeFileSync(studioPath, studioImage.toPNG());
+
+  await window.webContents.executeJavaScript(`(() => {
+    const makeThumbnail = (label, color) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 180;
+      const context = canvas.getContext('2d');
+      context.fillStyle = color;
+      context.fillRect(0, 0, 320, 180);
+      context.fillStyle = '#dfe5df';
+      context.font = '20px Segoe UI';
+      context.fillText(label, 22, 94);
+      return canvas.toDataURL();
+    };
+    state.captureSources = [
+      { id: 'screen:1', kind: 'screen', name: 'Tela principal', thumbnail: makeThumbnail('Tela principal', '#151a20') },
+      { id: 'screen:2', kind: 'screen', name: 'Segundo monitor', thumbnail: makeThumbnail('Segundo monitor', '#1b1924') },
+      { id: 'window:1', kind: 'window', name: 'Discordia', thumbnail: makeThumbnail('Discordia', '#101810') }
+    ];
+    state.captureKind = 'screen';
+    renderCaptureSources();
+    selectCaptureSource(state.captureSources[0]);
+    openModal(elements.sourceModal);
+  })()`);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  const sourceImage = await window.webContents.capturePage();
+  const sourcePath = path.join(artifactsDirectory, 'broadcast-settings.png');
+  fs.writeFileSync(sourcePath, sourceImage.toPNG());
   const uiState = await window.webContents.executeJavaScript(`({
     splash: document.querySelector('#splash-view').className,
     auth: document.querySelector('#auth-view').className,
@@ -50,7 +107,7 @@ app.whenReady().then(async () => {
     types: ['screen', 'window'],
     thumbnailSize: { width: 0, height: 0 }
   });
-  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, captureSourcesFound: sources.length, uiState }));
+  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, sourcePath, captureSourcesFound: sources.length, uiState }));
   window.destroy();
   app.quit();
 }).catch((error) => {

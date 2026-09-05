@@ -9,7 +9,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const TOKEN_SECRET = process.env.DISCORDIA_TOKEN_SECRET || 'discordia-dev-secret-change-in-production';
 const store = new Store(process.env.DISCORDIA_DATA_FILE || path.join(__dirname, 'data', 'discordia.json'));
 
-// userId -> { socket, groupId, sharing, sourceName }
+// userId -> { socket, groupId, sharing, sourceName, shareQuality, sharingAudio, alive }
 const clients = new Map();
 
 const server = http.createServer(async (request, response) => {
@@ -78,6 +78,39 @@ const server = http.createServer(async (request, response) => {
       return respondJson(response, 200, { group: publicGroup(store.joinGroup(group, user.id)) });
     }
 
+    const groupMatch = url.pathname.match(/^\/api\/groups\/([^/]+)$/);
+    if (request.method === 'PATCH' && groupMatch) {
+      const group = store.findGroupById(groupMatch[1]);
+      if (!group || group.ownerId !== user.id) {
+        return respondJson(response, 403, { error: 'Somente o proprietário pode editar este grupo.' });
+      }
+      const body = await readJson(request);
+      const name = typeof body.name === 'string' ? body.name.trim() : '';
+      if (name.length < 2 || name.length > 40) {
+        return respondJson(response, 400, { error: 'O nome do grupo deve ter entre 2 e 40 caracteres.' });
+      }
+      const updatedGroup = publicGroup(store.renameGroup(group, name));
+      broadcastRoom(group.id, { type: 'group-updated', group: updatedGroup });
+      return respondJson(response, 200, { group: updatedGroup });
+    }
+
+    if (request.method === 'DELETE' && groupMatch) {
+      const group = store.findGroupById(groupMatch[1]);
+      if (!group || group.ownerId !== user.id) {
+        return respondJson(response, 403, { error: 'Somente o proprietário pode apagar este grupo.' });
+      }
+      broadcastRoom(group.id, { type: 'group-deleted', groupId: group.id });
+      for (const client of clients.values()) {
+        if (client.groupId === group.id) {
+          client.groupId = null;
+          client.sharing = false;
+          client.sourceName = '';
+        }
+      }
+      store.deleteGroup(group.id);
+      return respondJson(response, 200, { ok: true });
+    }
+
     const membersMatch = url.pathname.match(/^\/api\/groups\/([^/]+)\/members$/);
     if (request.method === 'GET' && membersMatch) {
       const group = store.findGroupById(membersMatch[1]);
@@ -119,7 +152,20 @@ websocketServer.on('connection', (socket) => {
   const userId = socket.user.id;
   const previous = clients.get(userId);
   if (previous) previous.socket.close(4001, 'Nova sessão iniciada');
-  clients.set(userId, { socket, groupId: null, sharing: false, sourceName: '' });
+  clients.set(userId, {
+    socket,
+    groupId: null,
+    sharing: false,
+    sourceName: '',
+    shareQuality: '',
+    sharingAudio: false,
+    alive: true
+  });
+
+  socket.on('pong', () => {
+    const client = clients.get(userId);
+    if (client?.socket === socket) client.alive = true;
+  });
 
   socket.on('message', (raw) => {
     try {
@@ -156,6 +202,8 @@ function handleSocketMessage(userId, message) {
     client.groupId = group.id;
     client.sharing = false;
     client.sourceName = '';
+    client.shareQuality = '';
+    client.sharingAudio = false;
     if (oldGroupId && oldGroupId !== group.id) broadcastPresence(oldGroupId);
     broadcastPresence(group.id);
     return;
@@ -166,6 +214,8 @@ function handleSocketMessage(userId, message) {
   if (message.type === 'share-started') {
     client.sharing = true;
     client.sourceName = String(message.sourceName || 'Tela');
+    client.shareQuality = String(message.quality || 'Automática').slice(0, 32);
+    client.sharingAudio = Boolean(message.audio);
     broadcastPresence(client.groupId);
     return;
   }
@@ -173,6 +223,8 @@ function handleSocketMessage(userId, message) {
   if (message.type === 'share-stopped') {
     client.sharing = false;
     client.sourceName = '';
+    client.shareQuality = '';
+    client.sharingAudio = false;
     broadcastRoom(client.groupId, { type: 'share-stopped', participantId: userId });
     broadcastPresence(client.groupId);
     return;
@@ -191,7 +243,13 @@ function broadcastPresence(groupId) {
   for (const [userId, client] of clients) {
     if (client.groupId !== groupId) continue;
     const user = store.findUserById(userId);
-    if (user) participants.push({ ...publicUser(user), sharing: client.sharing, sourceName: client.sourceName });
+    if (user) participants.push({
+      ...publicUser(user),
+      sharing: client.sharing,
+      sourceName: client.sourceName,
+      shareQuality: client.shareQuality,
+      sharingAudio: client.sharingAudio
+    });
   }
   broadcastRoom(groupId, { type: 'presence', participants });
 }
@@ -239,7 +297,7 @@ function getIceServers() {
 function setCorsHeaders(response) {
   response.setHeader('Access-Control-Allow-Origin', '*');
   response.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
 }
 
 function respondJson(response, status, value) {
@@ -276,5 +334,21 @@ server.listen(PORT, HOST, () => {
     console.warn('Aviso: configure DISCORDIA_TOKEN_SECRET antes de publicar o servidor.');
   }
 });
+
+const heartbeat = setInterval(() => {
+  for (const [userId, client] of clients) {
+    if (!client.alive) {
+      client.socket.terminate();
+      clients.delete(userId);
+      if (client.groupId) broadcastPresence(client.groupId);
+      continue;
+    }
+    client.alive = false;
+    client.socket.ping();
+  }
+}, 15_000);
+heartbeat.unref();
+
+server.on('close', () => clearInterval(heartbeat));
 
 module.exports = { server };

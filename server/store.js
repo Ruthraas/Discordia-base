@@ -79,6 +79,21 @@ class Store {
     }
     return group;
   }
+
+  renameGroup(group, name) {
+    group.name = name.trim();
+    group.updatedAt = new Date().toISOString();
+    this.save();
+    return group;
+  }
+
+  deleteGroup(groupId) {
+    const index = this.data.groups.findIndex((group) => group.id === groupId);
+    if (index === -1) return false;
+    this.data.groups.splice(index, 1);
+    this.save();
+    return true;
+  }
 }
 
 function createInviteCode() {

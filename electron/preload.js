@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('discordiaDesktop', {
   listCaptureSources: () => ipcRenderer.invoke('capture:list-sources'),
-  selectCaptureSource: (sourceId) => ipcRenderer.invoke('capture:select-source', sourceId),
+  selectCaptureSource: (sourceId, includeAudio = false) => ipcRenderer.invoke('capture:select-source', sourceId, includeAudio),
   getRadminInfo: () => ipcRenderer.invoke('network:radmin-info'),
   startServer: () => ipcRenderer.invoke('server:start'),
   getAppVersion: () => ipcRenderer.invoke('app:version'),
