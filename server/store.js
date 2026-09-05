@@ -55,7 +55,9 @@ class Store {
   }
 
   findGroupByInvite(inviteCode) {
-    return this.data.groups.find((group) => group.inviteCode === inviteCode.trim().toUpperCase());
+    const normalized = normalizeInviteCode(inviteCode);
+    if (!normalized) return undefined;
+    return this.data.groups.find((group) => normalizeInviteCode(group.inviteCode) === normalized);
   }
 
   createGroup(name, ownerId) {
@@ -100,4 +102,13 @@ function createInviteCode() {
   return crypto.randomBytes(5).toString('hex').toUpperCase();
 }
 
-module.exports = { Store };
+function normalizeInviteCode(value) {
+  const input = String(value || '').trim().toUpperCase();
+  if (!input) return '';
+  const direct = input.replace(/[\s-]+/g, '');
+  if (/^[A-F0-9]{10}$/.test(direct)) return direct;
+  const embedded = input.match(/[A-F0-9](?:[\s-]*[A-F0-9]){9}/);
+  return embedded ? embedded[0].replace(/[\s-]+/g, '') : '';
+}
+
+module.exports = { Store, normalizeInviteCode };

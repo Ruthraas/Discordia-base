@@ -3,9 +3,14 @@ const path = require('node:path');
 const { app, BrowserWindow, desktopCapturer, ipcMain } = require('electron');
 
 app.whenReady().then(async () => {
+  let copiedText = '';
   ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
-  ipcMain.handle('app:version', () => '0.4.1');
-  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.4.1' }));
+  ipcMain.handle('app:version', () => '0.4.2');
+  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.4.2' }));
+  ipcMain.handle('clipboard:write-text', (_event, value) => {
+    copiedText = value;
+    return true;
+  });
   const window = new BrowserWindow({
     width: 1280,
     height: 780,
@@ -64,6 +69,9 @@ app.whenReady().then(async () => {
     renderStreamGrid();
   })()`);
   await new Promise((resolve) => setTimeout(resolve, 300));
+  await window.webContents.executeJavaScript("document.querySelector('#copy-invite-button').click()");
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  if (copiedText !== 'A1B2C3D4E5') throw new Error(`Convite copiado incorretamente: ${copiedText}`);
   const studioImage = await window.webContents.capturePage();
   const studioPath = path.join(artifactsDirectory, 'studio.png');
   fs.writeFileSync(studioPath, studioImage.toPNG());
@@ -114,7 +122,7 @@ app.whenReady().then(async () => {
     types: ['screen', 'window'],
     thumbnailSize: { width: 0, height: 0 }
   });
-  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, compactPath, sourcePath, captureSourcesFound: sources.length, uiState }));
+  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, compactPath, sourcePath, captureSourcesFound: sources.length, copiedText, uiState }));
   window.destroy();
   app.quit();
 }).catch((error) => {

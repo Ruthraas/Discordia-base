@@ -395,7 +395,7 @@ async function joinGroup(event) {
   event.preventDefault();
   elements.groupError.textContent = '';
   try {
-    const data = await api('/api/groups/join', { method: 'POST', body: JSON.stringify({ inviteCode: elements.inviteCode.value.trim().toUpperCase() }) });
+    const data = await api('/api/groups/join', { method: 'POST', body: JSON.stringify({ inviteCode: elements.inviteCode.value }) });
     if (!state.groups.some((group) => group.id === data.group.id)) state.groups.push(data.group);
     elements.inviteCode.value = '';
     closeModal(elements.groupModal);
@@ -460,10 +460,13 @@ function applyGroupUpdate(group) {
 async function copyInvite() {
   if (!state.activeGroup) return;
   try {
-    await navigator.clipboard.writeText(state.activeGroup.inviteCode);
+    const copied = window.discordiaDesktop?.copyText
+      ? await window.discordiaDesktop.copyText(state.activeGroup.inviteCode)
+      : await navigator.clipboard.writeText(state.activeGroup.inviteCode).then(() => true);
+    if (!copied) throw new Error('O clipboard não confirmou a cópia.');
     showToast(`Convite ${state.activeGroup.inviteCode} copiado.`);
   } catch {
-    showToast(`Código do convite: ${state.activeGroup.inviteCode}`);
+    showToast(`Não foi possível copiar. Código: ${state.activeGroup.inviteCode}`);
   }
 }
 

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Store } = require('../server/store');
+const { Store, normalizeInviteCode } = require('../server/store');
 
 test('cria usuário, grupo e entrada por convite', (context) => {
   const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'discordia-test-'));
@@ -15,6 +15,10 @@ test('cria usuário, grupo e entrada por convite', (context) => {
 
   assert.equal(store.findUserByUsername('ARTHUR').id, owner.id);
   assert.equal(store.findGroupByInvite(group.inviteCode).id, group.id);
+  assert.equal(store.findGroupByInvite(group.inviteCode.toLowerCase()).id, group.id);
+  assert.equal(store.findGroupByInvite(`${group.inviteCode.slice(0, 5)}-${group.inviteCode.slice(5)}`).id, group.id);
+  assert.equal(store.findGroupByInvite(`Convite Discordia: ${group.inviteCode}`).id, group.id);
+  assert.equal(normalizeInviteCode('convite incorreto'), '');
   store.joinGroup(group, friend.id);
   assert.deepEqual(store.groupsForUser(friend.id).map((item) => item.id), [group.id]);
 

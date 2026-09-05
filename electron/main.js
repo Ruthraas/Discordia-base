@@ -1,5 +1,5 @@
 const path = require('node:path');
-const { app, BrowserWindow, desktopCapturer, ipcMain, session } = require('electron');
+const { app, BrowserWindow, clipboard, desktopCapturer, ipcMain, session } = require('electron');
 const { findRadminIp, startEmbeddedServer, stopEmbeddedServer } = require('./host-server');
 const { initializeUpdater, registerUpdaterIpc } = require('./updater');
 
@@ -75,6 +75,13 @@ app.whenReady().then(() => {
     selectedCaptureSourceId = typeof sourceId === 'string' ? sourceId : null;
     selectedCaptureAudio = Boolean(includeAudio);
     return true;
+  });
+
+  ipcMain.handle('clipboard:write-text', (_event, value) => {
+    const text = typeof value === 'string' ? value.slice(0, 256) : '';
+    if (!text) return false;
+    clipboard.writeText(text);
+    return clipboard.readText() === text;
   });
 
   ipcMain.handle('network:radmin-info', () => ({ ip: findRadminIp(), port: embeddedServerPort }));

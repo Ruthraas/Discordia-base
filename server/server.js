@@ -74,7 +74,11 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'POST' && url.pathname === '/api/groups/join') {
       const body = await readJson(request);
       const group = typeof body.inviteCode === 'string' ? store.findGroupByInvite(body.inviteCode) : null;
-      if (!group) return respondJson(response, 404, { error: 'Convite inválido.' });
+      if (!group) {
+        return respondJson(response, 404, {
+          error: 'Convite não encontrado neste servidor. Confira o código e confirme se você entrou pelo IP do anfitrião que criou o grupo.'
+        });
+      }
       return respondJson(response, 200, { group: publicGroup(store.joinGroup(group, user.id)) });
     }
 

@@ -29,7 +29,8 @@ test('fluxo completo: contas, convite, presença e pedido para assistir', async 
   assert.deepEqual(config.iceServers, []);
   const created = await post(baseUrl, '/api/groups', { name: 'Amigos' }, owner.token);
   const friend = await post(baseUrl, '/api/register', { username: 'Amigo', password: 'senha456' });
-  const joined = await post(baseUrl, '/api/groups/join', { inviteCode: created.group.inviteCode }, friend.token);
+  const readableInvite = `${created.group.inviteCode.slice(0, 5)}-${created.group.inviteCode.slice(5)}`;
+  const joined = await post(baseUrl, '/api/groups/join', { inviteCode: `Convite Discordia: ${readableInvite}` }, friend.token);
   assert.equal(joined.group.id, created.group.id);
 
   const forbiddenRename = await request(baseUrl, `/api/groups/${created.group.id}`, 'PATCH', { name: 'Invasão' }, friend.token);
