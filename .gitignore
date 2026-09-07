@@ -5,3 +5,4 @@ server/data/*.tmp
 *.log
 .env
 artifacts/
+client/vendor/

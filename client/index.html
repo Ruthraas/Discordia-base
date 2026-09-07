@@ -4,17 +4,17 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; connect-src 'self' http: ws:; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'"
+      content="default-src 'self'; connect-src 'self' http: ws: https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebaseio.com wss://*.firebaseio.com https://*.firebasedatabase.app wss://*.firebasedatabase.app; img-src 'self' data:; media-src 'self' blob:; style-src 'self'; script-src 'self'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Discordia</title>
+    <title>Screen Share</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
     <section id="splash-view" class="splash-view">
       <div class="splash-center">
         <div class="splash-mark"><span>D</span><i></i></div>
-        <p class="splash-name">DISCORDIA</p>
+        <p class="splash-name">SCREEN SHARE</p>
         <p class="splash-phrase">Seu grupo. Sua tela. Só vocês.</p>
       </div>
       <span class="splash-version">PRIVATE NETWORK / 0.5</span>
@@ -22,10 +22,10 @@
 
     <section id="auth-view" class="auth-view hidden">
       <header class="auth-header window-drag">
-        <div class="brand"><span class="brand-mark">D</span><span>DISCORDIA</span></div>
+        <div class="brand"><span class="brand-mark">S</span><span>SCREEN SHARE</span></div>
         <div class="auth-header-actions">
-          <button class="update-button" data-update-action type="button">VERSÃO 0.5.0</button>
-          <div class="network-pill"><i></i> RADMIN NETWORK</div>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.5.1</button>
+          <div class="network-pill"><i></i> INTERNET / LOCAL</div>
         </div>
       </header>
 
@@ -35,7 +35,7 @@
           <h1>Entre amigos,<br /><span>a tela fala.</span></h1>
           <p class="intro-copy">Um espaço privado para entrar, transmitir e assistir. Sem chamada, sem ruído, sem gente de fora.</p>
           <div class="intro-meta">
-            <span>SEM E-MAIL</span><i></i><span>SEM CÂMERA</span><i></i><span>REDE PRIVADA</span>
+            <span>ENTRE AMIGOS</span><i></i><span>SEM CÂMERA</span><i></i><span>GRUPOS PRIVADOS</span>
           </div>
         </section>
 
@@ -43,10 +43,14 @@
           <div class="panel-heading">
             <p class="eyebrow">CONEXÃO PRIVADA</p>
             <h2 id="auth-panel-title">Como você quer entrar?</h2>
-            <p id="auth-panel-copy">Escolha uma opção. Qualquer pessoa da rede Radmin pode hospedar.</p>
+            <p id="auth-panel-copy">Entre pela Internet com Firebase ou use a rede local/Radmin.</p>
           </div>
 
           <div id="connection-choice" class="connection-choice">
+            <button id="internet-mode-button" class="connection-mode featured" type="button">
+              <span class="mode-icon join-icon"><i></i></span>
+              <span><strong>ENTRAR PELA INTERNET</strong><small>Conta Firebase · sem Radmin</small></span><b>→</b>
+            </button>
             <button id="join-mode-button" class="connection-mode" type="button">
               <span class="mode-icon join-icon"><i></i></span>
               <span><strong>ENTRAR EM UM SERVIDOR</strong><small>Digite o IP Radmin do anfitrião</small></span>
@@ -74,6 +78,8 @@
             </div>
 
             <form id="auth-form">
+              <label for="email" class="internet-field hidden">E-MAIL</label>
+              <input id="email" class="internet-field hidden" name="email" type="email" autocomplete="email" maxlength="254" placeholder="voce@exemplo.com" />
               <label for="username">NOME DE USUÁRIO</label>
               <input id="username" name="username" autocomplete="username" minlength="3" maxlength="24" placeholder="seu_usuario" required />
 
@@ -95,20 +101,21 @@
 
               <p id="auth-error" class="form-error" aria-live="polite"></p>
               <button id="auth-submit" class="primary full" type="submit">ENTRAR</button>
+              <button id="reset-password-button" class="text-button internet-field hidden" type="button">ESQUECI MINHA SENHA</button>
             </form>
           </div>
         </section>
       </main>
 
       <footer class="auth-footer">
-        <span>© DISCORDIA</span>
-        <span>CONEXÃO DIRETA / RADMIN VPN</span>
+        <span>© SCREEN SHARE</span>
+        <span>WEBRTC / CONEXÃO DIRETA</span>
       </footer>
     </section>
 
     <section id="app-view" class="app-shell hidden">
       <header class="app-header window-drag">
-        <div class="brand app-brand"><span class="brand-mark">D</span><span>DISCORDIA</span><small>SCREEN STUDIO</small></div>
+        <div class="brand app-brand"><span class="brand-mark">S</span><span>SCREEN SHARE</span><small>SCREEN STUDIO</small></div>
         <div class="header-center">
           <span class="header-line"></span>
           <span>PRIVATE NETWORK</span>
@@ -116,7 +123,7 @@
         </div>
         <div class="header-actions">
           <button id="connection-status" class="connection-pill" type="button" title="Estado da conexão"><i></i><span>CONECTANDO</span></button>
-          <button class="update-button" data-update-action type="button">VERSÃO 0.5.0</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.5.1</button>
           <button id="diagnostics-button" class="header-icon-button" type="button" title="Diagnóstico de conexão" aria-label="Diagnóstico de conexão">⌁</button>
           <button id="settings-button" class="header-icon-button" type="button" title="Personalizar aparência" aria-label="Personalizar aparência">✦</button>
           <button id="compact-sidebar-button" class="header-icon-button" type="button" title="Recolher barra de espaços" aria-label="Recolher barra de espaços">◧</button>
@@ -243,9 +250,9 @@
           </div>
           <div class="quality-options" role="radiogroup" aria-label="Qualidade da transmissão">
             <button class="quality-option active" data-quality="auto" type="button"><strong>AUTO</strong><span>Até 1080p 60</span><small>Adapta à rede</small></button>
-            <button class="quality-option" data-quality="data" type="button"><strong>LEVE</strong><span>720p 30</span><small>2,5 Mbps</small></button>
-            <button class="quality-option" data-quality="balanced" type="button"><strong>NÍTIDA</strong><span>1080p 30</span><small>5 Mbps</small></button>
-            <button class="quality-option" data-quality="max" type="button"><strong>FLUIDA</strong><span>1080p 60</span><small>9 Mbps</small></button>
+            <button class="quality-option" data-quality="data" type="button"><strong>LEVE</strong><span>720p 30</span><small>Até 4 Mbps/pessoa</small></button>
+            <button class="quality-option" data-quality="balanced" type="button"><strong>NÍTIDA</strong><span>1080p 30</span><small>Até 10 Mbps/pessoa</small></button>
+            <button class="quality-option" data-quality="max" type="button"><strong>FLUIDA</strong><span>1080p 60</span><small>Até 18 Mbps/pessoa</small></button>
           </div>
           <label class="audio-setting" for="share-audio">
             <span class="setting-icon">♫</span>
@@ -299,7 +306,7 @@
     <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
       <div class="modal-card settings-modal-card">
         <button class="modal-close" data-close-modal="settings-modal" type="button">×</button>
-        <p class="eyebrow">SEU DISCORDIA</p>
+        <p class="eyebrow">SEU SCREEN SHARE</p>
         <h2>Atmosfera visual.</h2>
         <p class="muted">Ajuste a identidade do aplicativo. As mudanças ficam salvas neste computador.</p>
         <div class="appearance-preview"><span class="preview-orb">D</span><div><i></i><i></i><i></i></div></div>
@@ -308,6 +315,7 @@
           <label>FUNDO <span><input id="base-color" type="color" value="#0d0d0f" /><b id="base-value">#0D0D0F</b></span></label>
         </div>
         <label class="grain-setting" for="grain-intensity"><span><strong>GRANULAÇÃO</strong><b id="grain-value">18%</b></span><input id="grain-intensity" type="range" min="0" max="70" value="18" /></label>
+        <label class="grain-setting" for="text-scale"><span><strong>TAMANHO DO TEXTO</strong><b id="text-scale-value">100%</b></span><input id="text-scale" type="range" min="100" max="140" step="10" value="100" /></label>
         <label class="audio-setting notification-setting" for="desktop-notifications">
           <span class="setting-icon">•</span><span><strong>Notificações discretas</strong><small>Avisar quando alguém começar a transmitir</small></span>
           <input id="desktop-notifications" type="checkbox" /><i class="toggle"></i>
@@ -338,6 +346,8 @@
     <div id="toast" class="toast hidden" aria-live="polite"></div>
     <script src="network-address.js"></script>
     <script src="advanced.js"></script>
+    <script src="firebase-config.js"></script>
+    <script src="vendor/firebase.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

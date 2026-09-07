@@ -1,12 +1,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
+const assert = require('node:assert/strict');
+const { version } = require('../package.json');
 const { app, BrowserWindow, desktopCapturer, ipcMain } = require('electron');
 
 app.whenReady().then(async () => {
   let copiedText = '';
   ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
-  ipcMain.handle('app:version', () => '0.5.0');
-  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.5.0' }));
+  ipcMain.handle('app:version', () => version);
+  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: version }));
   ipcMain.handle('invite:get-pending', () => null);
   ipcMain.handle('invite:qr', () => null);
   ipcMain.handle('remote-control:set-enabled', () => false);
@@ -160,6 +162,28 @@ app.whenReady().then(async () => {
   const sourceImage = await window.webContents.capturePage();
   const sourcePath = path.join(artifactsDirectory, 'broadcast-settings.png');
   fs.writeFileSync(sourcePath, sourceImage.toPNG());
+  const legibility = await window.webContents.executeJavaScript(`(() => {
+    const selectors = ['.participant-name', '.participant-state', '.participant-meta', '.group-item', '.watch-button'];
+    const sizes = selectors.map(selector => parseFloat(getComputedStyle(document.querySelector(selector)).fontSize));
+    setTextScale(140);
+    const enlarged = parseFloat(getComputedStyle(document.querySelector('.participant-name')).fontSize);
+    return { sizes, enlarged, saved: localStorage.getItem('discordia-text-scale') };
+  })()`);
+  assert.ok(legibility.sizes.every(size => size >= 12));
+  assert.ok(legibility.enlarged >= 19.5);
+  assert.equal(legibility.saved, '140');
+  window.setSize(1040, 680);
+  await window.webContents.executeJavaScript("closeModal(elements.sourceModal);openModal(elements.settingsModal)");
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const accessibilityPath = path.join(artifactsDirectory, 'accessibility-140.png');
+  fs.writeFileSync(accessibilityPath, (await window.webContents.capturePage()).toPNG());
+  const overflow = await window.webContents.executeJavaScript(`(() => {
+    const modal = document.querySelector('.settings-modal-card');
+    const bounds = modal.getBoundingClientRect();
+    return bounds.left < 0 || bounds.right > innerWidth || bounds.top < 0 || bounds.bottom > innerHeight;
+  })()`);
+  assert.equal(overflow, false);
+  await window.webContents.executeJavaScript('setTextScale(100)');
   const uiState = await window.webContents.executeJavaScript(`({
     splash: document.querySelector('#splash-view').className,
     auth: document.querySelector('#auth-view').className,

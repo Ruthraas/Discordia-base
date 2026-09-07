@@ -53,7 +53,7 @@ function createWindow() {
     minWidth: 940,
     minHeight: 620,
     backgroundColor: '#0d0d0f',
-    title: 'Discordia',
+    title: 'Screen Share',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {

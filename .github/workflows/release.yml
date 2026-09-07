@@ -1,4 +1,4 @@
-name: Publicar Discordia
+name: Publicar Screen Share
 
 on:
   push:
@@ -40,11 +40,11 @@ jobs:
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'A tag não corresponde à versão do pacote.' }
-          $assets = @("release/Discordia-Setup-$version.exe", "release/Discordia-Setup-$version.exe.blockmap", "release/latest.yml")
+          $assets = @("release/Screen-Share-Setup-$version.exe", "release/Screen-Share-Setup-$version.exe.blockmap", "release/latest.yml")
           foreach ($asset in $assets) { if (-not (Test-Path -LiteralPath $asset)) { throw "Arquivo ausente: $asset" } }
           $notes = "docs/releases/$version.md"
           if (Test-Path -LiteralPath $notes) {
-            gh release create $env:GITHUB_REF_NAME @assets --title "Discordia $env:GITHUB_REF_NAME" --notes-file $notes --latest
+            gh release create $env:GITHUB_REF_NAME @assets --title "Screen Share $env:GITHUB_REF_NAME" --notes-file $notes --latest
           } else {
-            gh release create $env:GITHUB_REF_NAME @assets --title "Discordia $env:GITHUB_REF_NAME" --generate-notes --latest
+            gh release create $env:GITHUB_REF_NAME @assets --title "Screen Share $env:GITHUB_REF_NAME" --generate-notes --latest
           }

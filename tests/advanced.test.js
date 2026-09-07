@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { buildSmartInvite, chooseAdaptiveTier, parseSmartInvite, summarizeLatency, normalizeInviteCode, videoArea } = require('../client/advanced');
+const { buildSmartInvite, chooseAdaptiveTier, advanceAdaptiveQuality, parseSmartInvite, summarizeLatency, normalizeInviteCode, videoArea } = require('../client/advanced');
 
 test('cria e interpreta convite inteligente com IP e código', () => {
   const link = buildSmartInvite('26.10.20.30', 'a1b2c-3d4e5');
@@ -11,6 +11,22 @@ test('cria e interpreta convite inteligente com IP e código', () => {
   assert.equal(parseSmartInvite('discordia://join?host=26..1.1&code=A1B2C3D4E5'), null);
   assert.equal(normalizeInviteCode('A1B2C3D4E5F'), '');
   assert.equal(normalizeInviteCode('discordia://entrar?host=26.1.2.3&grupo=A1B2C3D4E5'), 'A1B2C3D4E5');
+});
+
+test('auto preserva resolução no início, tolera oscilações e volta a testar qualidade superior', () => {
+  const poor = { availableBitrate: 1_000_000, rtt: .3, loss: .1 };
+  const peer = { connectedAt: 0, adaptiveTier: 'max' };
+  assert.equal(advanceAdaptiveQuality(peer, poor, 2_000), 'max');
+  assert.equal(advanceAdaptiveQuality(peer, poor, 12_000), 'max');
+  assert.equal(advanceAdaptiveQuality(peer, poor, 16_000), 'max');
+  assert.equal(advanceAdaptiveQuality(peer, poor, 18_000), 'data');
+  peer.adaptiveTier = 'data';
+  const recovered = { availableBitrate: 2_500_000, rtt: .03, loss: 0 };
+  assert.equal(advanceAdaptiveQuality(peer, recovered, 20_000), 'data');
+  assert.equal(advanceAdaptiveQuality(peer, recovered, 36_000), 'balanced');
+  peer.adaptiveTier = 'balanced';
+  assert.equal(advanceAdaptiveQuality(peer, recovered, 52_000), 'max');
+  assert.equal(chooseAdaptiveTier({ availableBitrate: 1_000_000, rtt: .3, loss: 0 }), 'max');
 });
 
 test('coordenadas ignoram as faixas pretas de vídeos com proporções diferentes', () => {

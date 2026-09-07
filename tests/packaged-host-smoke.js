@@ -6,7 +6,7 @@ const { once } = require('node:events');
 const WebSocket = require('ws');
 
 const projectDirectory = path.join(__dirname, '..');
-const executablePath = path.join(projectDirectory, 'release', 'win-unpacked', 'Discordia.exe');
+const executablePath = path.join(projectDirectory, 'release', 'win-unpacked', 'Screen Share.exe');
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'discordia-packaged-'));
 const debuggingPort = 9321;
 let child;
@@ -67,7 +67,7 @@ async function run() {
     }
   });
   const features = featureEvaluation.result?.result?.value;
-  if (features?.version !== '0.5.0' || !features?.qrValid) throw new Error('Os recursos empacotados da versão 0.5.0 não responderam corretamente.');
+  if (features?.version !== require('../package.json').version || !features?.qrValid) throw new Error('A versão ou os recursos empacotados não responderam corretamente.');
   console.log(JSON.stringify({ executablePath, host: result, health, features }));
 }
 

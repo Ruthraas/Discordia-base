@@ -3,12 +3,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { version } = require('../package.json');
 const { once } = require('node:events');
 const { RecordingFiles } = require('../electron/recordings');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'discordia-collaboration-'));
 const windows = [];
 const recordings = new RecordingFiles();
 let server, copied = '', injected = 0;
+const transports = new Map();
 app.setPath('userData', temporary);
 app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 process.env.PORT = '0';
@@ -19,10 +21,14 @@ process.env.DISCORDIA_TOKEN_SECRET = 'isolated-smoke-token';
 app.whenReady().then(async () => {
   server = require('../server/server').server;
   if (!server.listening) await once(server, 'listening');
+  server.on('upgrade', (request, socket) => {
+    const clientId = new URL(request.url, 'http://localhost').searchParams.get('clientId');
+    if (clientId) transports.set(clientId, socket);
+  });
   const base = 'http://127.0.0.1:' + server.address().port;
   ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
-  ipcMain.handle('app:version', () => '0.5.0');
-  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: '0.5.0' }));
+  ipcMain.handle('app:version', () => version);
+  ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: version }));
   ipcMain.handle('invite:get-pending', () => null);
   ipcMain.handle('clipboard:write-text', (_event, value) => { copied = value; return true; });
   ipcMain.handle('remote-control:set-enabled', () => true);
@@ -52,6 +58,22 @@ app.whenReady().then(async () => {
   await poll(owner, "[...state.viewerConnections.values()].some(c => c.connectionState === 'connected')", 15000);
   await poll(friend, "document.querySelector('.stream-tile video')?.videoWidth > 0");
   assert.equal(await evaluate(friend, "window.savedVideo = document.querySelector('.stream-tile video'); renderStreamGrid(); window.savedVideo === document.querySelector('.stream-tile video')"), true);
+  await poll(friend, "document.querySelector('.stream-tile video')?.videoWidth === 1920", 15000);
+  await poll(owner, "[...state.publisherConnections.values()][0]?.getSenders().find(s=>s.track?.kind==='video')?.getParameters().encodings[0].maxBitrate === 18000000");
+  await evaluate(friend, "window.savedPeer = [...state.viewerConnections.values()][0]; window.savedStream = savedPeer.remoteStream; window.oldSocket = state.socket; state.socket.close()");
+  await poll(friend, 'state.socket !== window.oldSocket && state.socket?.readyState === WebSocket.OPEN', 5000);
+  await delay(600);
+  assert.equal(await evaluate(friend, '[...state.viewerConnections.values()][0] === savedPeer && savedPeer.remoteStream === savedStream && state.watchingIds.size === 1'), true);
+  await evaluate(friend, "sendSocket({type:'ice-restart', targetId:[...state.watchingIds][0]})");
+  await delay(800);
+  await poll(friend, "savedPeer.connectionState === 'connected'");
+  assert.equal(await evaluate(friend, "[...state.viewerConnections.values()][0] === savedPeer && document.querySelector('.stream-tile video') === savedVideo"), true);
+  const blockedTransport = transports.get(await evaluate(friend, 'state.clientId'));
+  await evaluate(friend, 'window.oldSocket = state.socket');
+  blockedTransport.pause(); // Simulate a VPN path that accepts TCP but stops replying.
+  await poll(friend, 'state.socket !== window.oldSocket && state.socket?.readyState === WebSocket.OPEN', 18000);
+  blockedTransport.destroy();
+  assert.equal(await evaluate(friend, '[...state.viewerConnections.values()][0] === savedPeer'), true);
   await evaluate(friend, "requestRecording(" + JSON.stringify(ownerId) + ")");
   await poll(friend, "state.recorders.get(" + JSON.stringify(ownerId) + ")?.recorder?.state === 'recording'");
   await delay(1400);
@@ -77,7 +99,12 @@ app.whenReady().then(async () => {
   await poll(owner, 'state.publisherConnections.size === 0');
   assert.deepEqual(await evaluate(owner, 'window.smokeErrors'), []);
   assert.deepEqual(await evaluate(friend, 'window.smokeErrors'), []);
-  console.log(JSON.stringify({ result: 'passed', checks: ['smart-invite', 'two-way-webrtc', 'persistent-video', 'webm-recording', 'consent-revoke', 'annotations', 'ban-disconnect'], recordingBytes: recorded.length }));
+  await evaluate(friend, "(async()=>{await synchronizeSession();persistSession();stopSharing();state.shouldReconnect=false;state.socket.close();state.socket=null;state.user=null;state.token=null;window.realFetch=window.fetch;window.fetch=async()=>{throw new TypeError('Failed to fetch')};await restoreSession()})()");
+  assert.equal(await evaluate(friend, "Boolean(state.user && JSON.parse(localStorage.getItem('discordia-session')).token) && !elements.appView.classList.contains('hidden')"), true);
+  await evaluate(friend, "window.fetch=window.realFetch; synchronizeSession()");
+  await evaluate(friend, "(async()=>{await state.sessionSync;state.token='invalid-token';persistSession();await synchronizeSession()})()");
+  assert.equal(await evaluate(friend, "state.user === null && localStorage.getItem('discordia-session') === null"), true);
+  console.log(JSON.stringify({ result: 'passed', checks: ['smart-invite', 'two-way-webrtc', '1080p-received', 'persistent-video', 'signaling-resume', 'ice-restart', 'half-open-recovery', 'offline-session', 'expired-session', 'webm-recording', 'consent-revoke', 'annotations', 'ban-disconnect'], recordingBytes: recorded.length }));
 }).then(() => cleanup(0), (error) => { console.error(error); return cleanup(1); });
 
 async function createClient(username, base) {
@@ -94,7 +121,7 @@ async function createClient(username, base) {
   return win;
 }
 function syntheticShare() {
-  return "(async()=>{const canvas=document.createElement('canvas');canvas.width=640;canvas.height=360;window.testCanvas=canvas;let n=0;window.testPainter=setInterval(()=>{const c=canvas.getContext('2d');c.fillStyle=n++%2?'#23372b':'#35473b';c.fillRect(0,0,640,360);c.fillStyle='white';c.fillText(String(n),30,50)},80);state.localStream=canvas.captureStream(12);state.selectedSourceName='Synthetic';state.selectedSourceKind='screen';sendSharePresence();})()";
+  return "(async()=>{const canvas=document.createElement('canvas');canvas.width=1920;canvas.height=1080;window.testCanvas=canvas;let n=0;window.testPainter=setInterval(()=>{const c=canvas.getContext('2d');c.fillStyle='#23372b';c.fillRect(0,0,1920,1080);c.fillStyle='white';c.font='24px sans-serif';c.fillText('Full HD '+n++,30,50);c.fillRect(n%1800,100,60,60)},33);state.localStream=canvas.captureStream(60);state.localStream.getVideoTracks()[0].contentHint='detail';state.selectedSourceName='Synthetic';state.selectedSourceKind='screen';sendSharePresence();})()";
 }
 function evaluate(win, expression) { return win.webContents.executeJavaScript(expression, true); }
 async function poll(win, expression, timeout = 8000) {

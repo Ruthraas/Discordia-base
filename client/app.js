@@ -1,11 +1,11 @@
 const { serverUrlFromRadminIp, serverIpForDisplay } = window.DiscordiaNetwork;
-const { buildSmartInvite, chooseAdaptiveTier, parseSmartInvite, summarizeLatency } = window.DiscordiaAdvanced;
+const { buildSmartInvite, parseSmartInvite, summarizeLatency } = window.DiscordiaAdvanced;
 
 const QUALITY_PRESETS = {
-  auto: { label: 'Automática', badge: 'AUTO', description: 'Ajusta conforme sua conexão', width: 1920, height: 1080, fps: 60, bitrate: 9_000_000, degradation: 'balanced' },
-  data: { label: 'Leve · 720p 30', badge: '720P', description: 'Menos upload e mais estabilidade', width: 1280, height: 720, fps: 30, bitrate: 2_500_000, degradation: 'balanced' },
-  balanced: { label: 'Nítida · 1080p 30', badge: '1080P', description: 'Texto nítido com upload moderado', width: 1920, height: 1080, fps: 30, bitrate: 5_000_000, degradation: 'maintain-resolution' },
-  max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Máxima fluidez para conexões rápidas', width: 1920, height: 1080, fps: 60, bitrate: 9_000_000, degradation: 'balanced' }
+  auto: { label: 'Automática', badge: 'AUTO', description: 'Prioriza nitidez; adapta FPS antes de reduzir a resolução', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' },
+  data: { label: 'Leve · 720p 30', badge: '720P', description: 'Até 4 Mbps por espectador', width: 1280, height: 720, fps: 30, bitrate: 4_000_000, degradation: 'maintain-resolution' },
+  balanced: { label: 'Nítida · 1080p 30', badge: '1080P', description: 'Texto nítido · até 10 Mbps por espectador', width: 1920, height: 1080, fps: 30, bitrate: 10_000_000, degradation: 'maintain-resolution' },
+  max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Até 18 Mbps por espectador; depende da fonte, rede e PC', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' }
 };
 const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', grain: 18 };
 
@@ -124,6 +124,7 @@ const elements = {
 const state = {
   authMode: 'login',
   connectionMode: null,
+  internet: false,
   isHost: false,
   radminIp: null,
   serverUrl: '',
@@ -135,6 +136,8 @@ const state = {
   socket: null,
   reconnectTimer: null,
   reconnectAttempts: 0,
+  clientId: crypto.randomUUID(),
+  sessionSync: null,
   shouldReconnect: false,
   iceServers: [],
   captureSources: [],
@@ -149,6 +152,7 @@ const state = {
   viewerConnections: new Map(),
   pendingIceCandidates: new Map(),
   watchingIds: new Set(),
+  reconnectingWatchIds: new Set(),
   minimizedIds: new Set(),
   focusedId: null,
   viewMode: 'focus',
@@ -172,11 +176,13 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.5.0' }
+  updateStatus: { state: 'idle', currentVersion: '0.5.1' }
 };
 
 function showAuthCredentials(mode) {
   state.connectionMode = mode;
+  state.internet = mode === 'internet';
+  configureAuthFields();
   if (mode === 'join') {
     state.isHost = false;
     localStorage.removeItem('discordia-host-mode');
@@ -189,8 +195,27 @@ function showAuthCredentials(mode) {
   elements.authPanelCopy.textContent = mode === 'host'
     ? 'Agora entre na sua conta ou crie a primeira conta deste servidor.'
     : 'Use sua conta e o IP Radmin enviado pelo anfitrião.';
+  if (state.internet) {
+    state.isHost = false;
+    elements.authPanelTitle.textContent = 'Entre pela Internet.';
+    elements.authPanelCopy.textContent = 'Sua conta Firebase, sem Radmin. Use e-mail e senha.';
+  }
   renderRecentServers();
-  setTimeout(() => (mode === 'host' ? elements.username : elements.serverUrl).focus(), 40);
+  setTimeout(() => (state.internet ? document.querySelector('#email') : mode === 'host' ? elements.username : elements.serverUrl).focus(), 40);
+}
+
+function configureAuthFields() {
+  document.querySelectorAll('.internet-field').forEach((item) => item.classList.toggle('hidden', !state.internet));
+  const email = document.querySelector('#email');
+  email.required = state.internet;
+  const needsName = !state.internet || state.authMode === 'register';
+  elements.username.required = needsName;
+  elements.username.classList.toggle('hidden', !needsName);
+  document.querySelector('label[for="username"]').classList.toggle('hidden', !needsName);
+  elements.serverUrl.required = !state.internet;
+  for (const selector of ['label[for="server-url"]', '.ip-field', '.field-help', '#recent-servers']) {
+    document.querySelector(selector).classList.toggle('hidden', state.internet);
+  }
 }
 
 function showConnectionChoice() {
@@ -198,13 +223,14 @@ function showConnectionChoice() {
   elements.authCredentials.classList.add('hidden');
   elements.connectionChoice.classList.remove('hidden');
   elements.authPanelTitle.textContent = 'Como você quer entrar?';
-  elements.authPanelCopy.textContent = 'Escolha uma opção. Qualquer pessoa da rede Radmin pode hospedar.';
+  elements.authPanelCopy.textContent = 'Entre pela Internet com Firebase ou use a rede local/Radmin.';
   elements.authError.textContent = '';
   elements.connectionError.textContent = '';
 }
 
 function setAuthMode(mode) {
   state.authMode = mode;
+  configureAuthFields();
   elements.loginTab.classList.toggle('active', mode === 'login');
   elements.registerTab.classList.toggle('active', mode === 'register');
   elements.authSubmit.textContent = mode === 'login' ? 'Entrar' : 'Criar conta';
@@ -212,7 +238,16 @@ function setAuthMode(mode) {
   elements.authError.textContent = '';
 }
 
+function setTextScale(value) {
+  const scale = Math.max(100, Math.min(140, Number(value) || 100));
+  document.documentElement.style.setProperty('--ui-scale', String(scale / 100));
+  document.querySelector('#text-scale').value = String(scale);
+  document.querySelector('#text-scale-value').textContent = scale + '%';
+  localStorage.setItem('discordia-text-scale', String(scale));
+}
+
 async function api(path, options = {}) {
+  if (state.internet) return window.DiscordiaFirebase.request(path, options);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8_000);
   try {
@@ -226,7 +261,7 @@ async function api(path, options = {}) {
       }
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || `Erro ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(data.error || `Erro ${response.status}`), { status: response.status });
     return data;
   } finally {
     clearTimeout(timeout);
@@ -238,6 +273,17 @@ async function submitAuth(event) {
   elements.authError.textContent = '';
   elements.authSubmit.disabled = true;
   try {
+    if (state.internet) {
+      state.user = await window.DiscordiaFirebase.login(document.querySelector('#email').value, elements.password.value, elements.username.value, state.authMode === 'register');
+      state.token = 'firebase'; // Firebase SDK owns and refreshes the actual tokens.
+      state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
+      state.groups = [];
+      localStorage.setItem('discordia-last-mode', 'internet');
+      persistSession();
+      await enterApplication();
+      await joinPendingInvite();
+      return;
+    }
     state.serverUrl = serverUrlFromRadminIp(elements.serverUrl.value);
     const data = await api(state.authMode === 'login' ? '/api/login' : '/api/register', {
       method: 'POST',
@@ -246,6 +292,7 @@ async function submitAuth(event) {
     state.token = data.token;
     state.user = data.user;
     state.groups = data.groups || [];
+    localStorage.setItem('discordia-last-mode', 'local');
     rememberServer(serverIpForDisplay(state.serverUrl));
     persistSession();
     await enterApplication();
@@ -265,52 +312,89 @@ function connectionFriendlyError(error) {
 }
 
 async function enterApplication() {
+  if (state.internet) state.iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+  document.querySelector('.people-tip p').textContent = state.internet
+    ? 'Vídeo direto pela Internet. Algumas redes exigem um retransmissor, não incluído neste modo gratuito.'
+    : 'Conexão direta pela sua rede Radmin. A qualidade depende da rede e do computador de quem transmite.';
   elements.authView.classList.add('hidden');
   elements.appView.classList.remove('hidden');
   elements.profileName.textContent = state.user.username;
   elements.profileAvatar.textContent = state.user.username.slice(0, 1).toUpperCase();
   updateConnectionStatus('reconnecting', 'CONECTANDO');
   renderGroups();
-  try {
-    const config = await api('/api/config');
-    state.iceServers = Array.isArray(config.iceServers) ? config.iceServers : [];
-  } catch {
-    state.iceServers = [];
-  }
   connectSocket();
   if (state.groups.length === 1) selectGroup(state.groups[0]);
 }
 
 function persistSession() {
-  localStorage.setItem('discordia-session', JSON.stringify({ serverUrl: state.serverUrl, token: state.token, user: state.user }));
+  const key = state.internet ? 'discordia-internet-session' : 'discordia-session';
+  localStorage.setItem(key, JSON.stringify({ serverUrl: state.serverUrl, token: state.token, user: state.user, groups: state.groups }));
 }
 
 async function restoreSession() {
-  try {
-    const saved = JSON.parse(localStorage.getItem('discordia-session'));
-    if (!saved?.token || !saved?.user || !saved?.serverUrl) return;
-    if (state.pendingInvite && serverIpForDisplay(saved.serverUrl) !== state.pendingInvite.host) return;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1_500);
-    const response = await fetch(`${saved.serverUrl}/api/groups`, {
-      headers: { Authorization: `Bearer ${saved.token}` }, signal: controller.signal
-    });
-    clearTimeout(timeout);
-    if (!response.ok) throw new Error('Sessão expirada');
-    const data = await response.json();
-    state.serverUrl = saved.serverUrl;
-    state.isHost = localStorage.getItem('discordia-host-mode') === 'true';
-    state.token = saved.token;
-    state.user = saved.user;
-    elements.serverUrl.value = serverIpForDisplay(saved.serverUrl);
-    state.groups = data.groups || [];
+  if (localStorage.getItem('discordia-last-mode') === 'internet' || state.pendingInvite?.internet) {
+    if (!window.DiscordiaFirebase?.configured || (state.pendingInvite && !state.pendingInvite.internet)) return;
+    const restored = await window.DiscordiaFirebase.restore();
+    if (!restored) { showAuthCredentials('internet'); return; }
+    state.internet = true;
+    state.isHost = false;
+    state.user = restored;
+    state.token = 'firebase';
+    state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
+    try { state.groups = JSON.parse(localStorage.getItem('discordia-internet-session'))?.groups || []; } catch { state.groups = []; }
+    state.iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }];
     await enterApplication();
-    await joinPendingInvite();
-  } catch {
-    localStorage.removeItem('discordia-session');
-    state.token = null;
-    state.user = null;
+    return;
   }
+  let saved;
+  try {
+    saved = JSON.parse(localStorage.getItem('discordia-session'));
+  } catch { localStorage.removeItem('discordia-session'); return; }
+  if (!saved?.token || !saved?.user?.username || !saved?.serverUrl) return;
+  if (state.pendingInvite && serverIpForDisplay(saved.serverUrl) !== state.pendingInvite.host) return;
+  state.serverUrl = saved.serverUrl;
+  state.isHost = localStorage.getItem('discordia-host-mode') === 'true';
+  state.token = saved.token;
+  state.user = saved.user;
+  elements.serverUrl.value = serverIpForDisplay(saved.serverUrl);
+  state.groups = Array.isArray(saved.groups) ? saved.groups : [];
+  await enterApplication();
+}
+
+function synchronizeSession() {
+  if (state.sessionSync || !state.token) return state.sessionSync;
+  const token = state.token, serverUrl = state.serverUrl;
+  const current = () => state.token === token && state.serverUrl === serverUrl;
+  const pending = (async () => {
+    try {
+      const data = await api('/api/session').catch(async (error) => {
+        if (error.status !== 404) throw error;
+        return { ...await api('/api/groups'), ...await api('/api/config') };
+      });
+      if (!current()) return;
+      state.groups = data.groups || [];
+      state.iceServers = data.iceServers || [];
+      state.token = data.token || token;
+      state.user = data.user || state.user;
+      persistSession();
+      if (state.activeGroup) {
+        const group = state.groups.find((item) => item.id === state.activeGroup.id);
+        if (group) applyGroupUpdate(group);
+        else clearActiveGroup();
+      } else if (state.groups.length === 1) selectGroup(state.groups[0]);
+      renderGroups();
+      await joinPendingInvite();
+    } catch (error) {
+      // An unreachable host is not an expired login. Keep credentials for retry.
+      if (error.status === 401 && current()) {
+        logout();
+        showToast('Sua sessão expirou neste servidor. Entre novamente.');
+      }
+    }
+  })();
+  state.sessionSync = pending;
+  pending.finally(() => { if (state.sessionSync === pending) state.sessionSync = null; });
+  return pending;
 }
 
 async function detectRadmin() {
@@ -358,6 +442,12 @@ async function hostOnThisComputer({ automatic = false } = {}) {
 }
 
 function logout() {
+  if (state.internet) {
+    window.DiscordiaFirebase.logout().catch(() => {});
+    localStorage.removeItem('discordia-internet-session');
+  }
+  sendSocket({ type: 'leave' });
+  state.sessionSync = null;
   state.shouldReconnect = false;
   clearTimeout(state.reconnectTimer);
   stopSharing();
@@ -368,11 +458,12 @@ function logout() {
   state.user = null;
   state.groups = [];
   state.activeGroup = null;
-  localStorage.removeItem('discordia-session');
+  if (!state.internet) localStorage.removeItem('discordia-session');
   elements.password.value = '';
   elements.appView.classList.add('hidden');
   elements.authView.classList.remove('hidden');
   if (state.isHost) showAuthCredentials('host');
+  else if (state.internet) showAuthCredentials('internet');
   else showConnectionChoice();
 }
 
@@ -470,6 +561,8 @@ function openManageGroup() {
   elements.manageGroupError.textContent = '';
   elements.inviteExpiry.value = '';
   elements.inviteMaxUses.value = '';
+  elements.inviteMaxUses.disabled = state.internet;
+  elements.inviteMaxUses.title = state.internet ? 'No modo Internet use validade ou renovação do convite.' : '';
   elements.inviteQrImage.classList.add('hidden');
   updateInviteUsage();
   loadGroupMembers();
@@ -511,7 +604,7 @@ async function renewInvite() {
 
 async function showInviteQr() {
   if (!state.activeGroup || !window.discordiaDesktop?.createInviteQr) return;
-  const link = buildSmartInvite(serverIpForDisplay(state.serverUrl), state.activeGroup.inviteCode);
+  const link = currentInviteLink();
   const dataUrl = await window.discordiaDesktop.createInviteQr(link);
   if (!dataUrl) return;
   elements.inviteQrImage.src = dataUrl;
@@ -539,7 +632,7 @@ function renderManagedMembers(members, banned) {
         memberAction('REMOVER', () => removeMember(member, false)),
         memberAction('BLOQUEAR', () => removeMember(member, true), 'ban')
       );
-      if (state.activeGroup.ownerId === state.user.id && member.id !== state.activeGroup.ownerId) {
+      if (!state.internet && state.activeGroup.ownerId === state.user.id && member.id !== state.activeGroup.ownerId) {
         const admin = state.activeGroup.adminIds?.includes(member.id);
         actions.append(memberAction(admin ? 'RETIRAR ADMIN' : 'TORNAR ADMIN', () => changeAdministrator(member, !admin)));
       }
@@ -655,18 +748,23 @@ function applyGroupUpdate(group) {
 
 async function copyInvite() {
   if (!state.activeGroup) return;
-  const host = serverIpForDisplay(state.serverUrl);
-  const link = buildSmartInvite(host, state.activeGroup.inviteCode);
+  const link = currentInviteLink();
   const invite = link || state.activeGroup.inviteCode;
   try {
     const copied = window.discordiaDesktop?.copyText
       ? await window.discordiaDesktop.copyText(invite)
       : await navigator.clipboard.writeText(invite).then(() => true);
     if (!copied) throw new Error('O clipboard não confirmou a cópia.');
-    showToast('Convite inteligente copiado · IP e código incluídos.');
+    showToast(state.internet ? 'Convite Internet copiado · não precisa de Radmin.' : 'Convite inteligente copiado · IP e código incluídos.');
   } catch {
     showToast(`Não foi possível copiar. Código: ${state.activeGroup.inviteCode}`);
   }
+}
+
+function currentInviteLink() {
+  return state.internet
+    ? `discordia://join?project=${encodeURIComponent(window.DiscordiaFirebase.projectId)}&code=${state.activeGroup.inviteCode}`
+    : buildSmartInvite(serverIpForDisplay(state.serverUrl), state.activeGroup.inviteCode);
 }
 
 async function joinGroupByCode(inviteCode) {
@@ -683,8 +781,13 @@ function prepareSmartInvite(value) {
     showToast('Este link de convite não é válido.');
     return false;
   }
+  if (invitation.internet && invitation.host !== window.DiscordiaFirebase?.projectId) {
+    showToast('Este convite pertence a outro projeto Firebase. Use o instalador fornecido pelo seu grupo.');
+    return false;
+  }
   state.pendingInvite = invitation;
-  if (state.user && serverIpForDisplay(state.serverUrl) === invitation.host) {
+  if (state.user && ((invitation.internet && state.internet && invitation.host === window.DiscordiaFirebase?.projectId) ||
+      (!invitation.internet && !state.internet && serverIpForDisplay(state.serverUrl) === invitation.host))) {
     joinPendingInvite();
     return true;
   }
@@ -693,14 +796,16 @@ function prepareSmartInvite(value) {
   localStorage.removeItem('discordia-host-mode');
   elements.serverUrl.value = invitation.host;
   elements.smartInviteNotice.classList.remove('hidden');
-  showAuthCredentials('join');
+  showAuthCredentials(invitation.internet ? 'internet' : 'join');
   elements.authView.classList.remove('hidden');
   return true;
 }
 
 async function joinPendingInvite() {
   if (!state.user || !state.pendingInvite) return;
-  if (serverIpForDisplay(state.serverUrl) !== state.pendingInvite.host) return;
+  if (state.pendingInvite.internet) {
+    if (!state.internet || state.pendingInvite.host !== window.DiscordiaFirebase?.projectId) return;
+  } else if (state.internet || serverIpForDisplay(state.serverUrl) !== state.pendingInvite.host) return;
   const invitation = state.pendingInvite;
   state.pendingInvite = null;
   elements.smartInviteNotice.classList.add('hidden');
@@ -769,34 +874,52 @@ function connectSocket() {
   const websocketUrl = new URL(state.serverUrl);
   websocketUrl.protocol = websocketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
   websocketUrl.pathname = '/ws';
-  websocketUrl.search = new URLSearchParams({ token: state.token });
-  const socket = new WebSocket(websocketUrl);
+  websocketUrl.search = new URLSearchParams({ token: state.token, clientId: state.clientId });
+  const socket = state.internet ? window.DiscordiaFirebase.connect() : new WebSocket(websocketUrl);
   state.socket = socket;
   const connectionTimeout = setTimeout(() => {
-    if (socket.readyState !== WebSocket.OPEN) socket.close();
-  }, 8_000);
+    if (socket.readyState !== WebSocket.OPEN) reconnect();
+  }, state.internet ? 12_000 : 4_000);
+  let lastResponse = Date.now(), lastTick = Date.now();
+  const heartbeat = setInterval(() => {
+    const now = Date.now();
+    if (now - lastTick > 12_000) lastResponse = now; // Windows resumed from sleep.
+    lastTick = now;
+    if (socket !== state.socket || socket.readyState !== WebSocket.OPEN) return;
+    if (now - lastResponse > 12_000) { reconnect(); return; }
+    socket.send(JSON.stringify({ type: 'ping' }));
+  }, 3_000);
 
   socket.addEventListener('open', () => {
+    if (socket !== state.socket) return;
     clearTimeout(connectionTimeout);
+    lastResponse = Date.now();
     state.reconnectAttempts = 0;
     const hostIp = serverIpForDisplay(state.serverUrl);
-    updateConnectionStatus('connected', state.isHost ? `HOST · ${hostIp}` : `CONECTADO · ${hostIp}`);
+    updateConnectionStatus('connected', state.internet ? 'INTERNET · FIREBASE' : state.isHost ? `HOST · ${hostIp}` : `CONECTADO · ${hostIp}`);
     if (state.activeGroup) {
       sendSocket({ type: 'join-group', groupId: state.activeGroup.id });
       if (state.localStream) sendSharePresence();
-      setTimeout(() => {
-        for (const participantId of state.watchingIds) sendSocket({ type: 'watch-request', targetId: participantId });
-      }, 180);
+      for (const participantId of state.watchingIds) {
+        const peer = state.viewerConnections.get(participantId);
+        if (peer?.connectionState !== 'connected') sendSocket({ type: 'watch-request', targetId: participantId });
+      }
+      for (const [id, peer] of state.publisherConnections) {
+        if (['failed', 'disconnected'].includes(peer.connectionState)) restartPublisherConnection(id);
+      }
     }
+    synchronizeSession();
   });
 
   socket.addEventListener('message', (event) => {
     if (socket !== state.socket) return;
+    lastResponse = Date.now();
     try { handleSocketMessage(JSON.parse(event.data)).catch((error) => showToast(error.message)); } catch { /* mensagem inválida é ignorada */ }
   });
 
-  socket.addEventListener('close', (event) => {
+  function reconnect(event = {}) {
     clearTimeout(connectionTimeout);
+    clearInterval(heartbeat);
     if (socket !== state.socket || !state.shouldReconnect || !state.token) return;
     revokeCollaboration();
     for (const id of [...state.recorders.keys()]) stopLocalRecording(id);
@@ -805,13 +928,20 @@ function connectSocket() {
       showToast('Sua conta foi aberta em outra janela. Entre novamente para continuar aqui.');
       return;
     }
+    // Do not wait for the TCP close handshake on a black-holed VPN route.
+    state.socket = null;
+    socket.close();
     state.reconnectAttempts += 1;
-    const delay = Math.min(15_000, 900 * (1.75 ** Math.min(state.reconnectAttempts, 6))) + Math.random() * 500;
+    const delay = Math.min(4_000, 250 * (2 ** Math.min(state.reconnectAttempts - 1, 5))) + Math.random() * 150;
     updateConnectionStatus('reconnecting', navigator.onLine ? `RECONECTANDO · ${Math.ceil(delay / 1000)}S` : 'SEM REDE');
     state.reconnectTimer = setTimeout(connectSocket, delay);
-  });
+    synchronizeSession();
+  }
+  socket.addEventListener('close', reconnect);
 
-  socket.addEventListener('error', () => updateConnectionStatus('reconnecting', 'SINAL INSTÁVEL'));
+  socket.addEventListener('error', () => {
+    if (socket === state.socket) updateConnectionStatus('reconnecting', 'RECONECTANDO AO HOST');
+  });
 }
 
 function sendSocket(message) {
@@ -825,11 +955,20 @@ function sendSharePresence() {
     sourceName: state.selectedSourceName,
     quality: state.effectiveQualityLabel || preset.label,
     audio: state.sharingAudio,
-    controlCapable: state.selectedSourceKind === 'screen'
+    controlCapable: !state.internet && state.selectedSourceKind === 'screen'
   });
 }
 
 async function handleSocketMessage(message) {
+  if (message.type === 'participant-reconnecting') {
+    state.authorizedControllers.delete(message.participantId);
+    if (!state.authorizedControllers.size) window.discordiaDesktop?.setRemoteControlEnabled(false);
+    state.recordingViewers.delete(message.participantId);
+    stopLocalRecording(message.participantId);
+    if (state.controllingId === message.participantId) stopRemoteControl(false);
+    updateCollaborationStatus();
+    return;
+  }
   if (message.type === 'presence') {
     const nextParticipants = message.participants || [];
     for (const participant of nextParticipants) {
@@ -837,12 +976,15 @@ async function handleSocketMessage(message) {
     }
     state.previousSharingIds = new Set(nextParticipants.filter((participant) => participant.sharing).map((participant) => participant.id));
     state.participants = nextParticipants;
-    for (const [id] of state.publisherConnections) {
-      if (!nextParticipants.some((participant) => participant.id === id)) closeConnection(state.publisherConnections, id);
-    }
     for (const participantId of [...state.watchingIds]) {
       const participant = state.participants.find((item) => item.id === participantId);
-      if (!participant?.sharing) stopWatchingParticipant(participantId, false);
+      if (!participant?.sharing) {
+        state.reconnectingWatchIds.add(participantId);
+        stopWatchingParticipant(participantId, false);
+      }
+    }
+    for (const participant of nextParticipants) {
+      if (participant.sharing && state.reconnectingWatchIds.delete(participant.id)) watchParticipant(participant);
     }
     renderParticipants();
     renderStreamGrid();
@@ -892,6 +1034,7 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'control-request' && state.localStream) {
+    if (state.internet) return;
     const stream = state.localStream;
     const participant = state.participants.find((item) => item.id === message.senderId);
     const capable = state.selectedSourceKind === 'screen';
@@ -954,13 +1097,17 @@ async function handleSocketMessage(message) {
     await createPublisherConnection(message.senderId);
     return;
   }
+  if (message.type === 'ice-restart' && state.localStream) {
+    await restartPublisherConnection(message.senderId);
+    return;
+  }
   if (message.type === 'offer' && state.watchingIds.has(message.senderId)) {
-    await acceptOffer(message.senderId, message.sdp);
+    await acceptOffer(message.senderId, message.sdp, message.connectionId);
     return;
   }
   if (message.type === 'answer') {
     const connection = state.publisherConnections.get(message.senderId);
-    if (connection) {
+    if (connection && (!message.connectionId || message.connectionId === connection.negotiationId) && connection.signalingState === 'have-local-offer') {
       await connection.setRemoteDescription(message.sdp);
       await flushIceCandidates(connection);
     }
@@ -989,6 +1136,8 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'share-stopped' || message.type === 'participant-left') {
+    if (message.type === 'participant-left' && state.watchingIds.has(message.participantId)) state.reconnectingWatchIds.add(message.participantId);
+    if (message.type === 'share-stopped') state.reconnectingWatchIds.delete(message.participantId);
     state.authorizedControllers.delete(message.participantId);
     if (!state.authorizedControllers.size) await window.discordiaDesktop?.setRemoteControlEnabled(false);
     closeConnection(state.publisherConnections, message.participantId);
@@ -1017,34 +1166,66 @@ function makePeerConnection(remoteId, role) {
   });
   connection.addEventListener('connectionstatechange', () => {
     if (connection.connectionState === 'connected') {
+      clearTimeout(connection.recoveryTimer);
       connection.recoveryAttempts = 0;
+      connection.connectedAt ||= Date.now();
       if (role === 'publisher') {
         const sender = connection.getSenders().find((item) => item.track?.kind === 'video');
-        if (sender) applySenderQuality(sender).catch((error) => showToast('Limite de qualidade: ' + error.message));
+        if (sender) applySenderQuality(sender, connection.adaptiveTier).catch((error) => showToast('Limite de qualidade: ' + error.message));
       }
       renderStreamGrid();
       return;
     }
     if (!['failed', 'disconnected'].includes(connection.connectionState)) return;
-    clearTimeout(connection.recoveryTimer);
-    connection.recoveryTimer = setTimeout(() => {
-      if (!['failed', 'disconnected'].includes(connection.connectionState)) return;
-      if (role === 'viewer' && state.watchingIds.has(remoteId)) {
-        closeConnection(state.viewerConnections, remoteId);
-        renderStreamGrid();
-        sendSocket({ type: 'watch-request', targetId: remoteId });
-      } else {
-        closeConnection(state.publisherConnections, remoteId);
-      }
-    }, connection.connectionState === 'failed' ? 700 : 4_500);
+    schedulePeerRecovery(connection, remoteId, role);
   });
+  // A negotiation can stall without ever becoming 'failed'.
+  schedulePeerRecovery(connection, remoteId, role, 8_000);
   return connection;
 }
 
-async function createPublisherConnection(viewerId) {
+function schedulePeerRecovery(connection, remoteId, role, delay = 1_200) {
+  clearTimeout(connection.recoveryTimer);
+  connection.recoveryTimer = setTimeout(async () => {
+    const peers = role === 'viewer' ? state.viewerConnections : state.publisherConnections;
+    if (peers.get(remoteId) !== connection || ['connected', 'closed'].includes(connection.connectionState)) return;
+    try {
+      if (state.socket?.readyState === WebSocket.OPEN) {
+        if (role === 'viewer' && state.watchingIds.has(remoteId)) {
+          sendSocket({ type: 'ice-restart', targetId: remoteId });
+        } else if (role === 'publisher') await restartPublisherConnection(remoteId);
+      }
+    } catch { /* Retry while this is still the active peer. */ }
+    if (peers.get(remoteId) === connection) schedulePeerRecovery(connection, remoteId, role, 5_000);
+  }, delay);
+}
+
+async function restartPublisherConnection(viewerId) {
+  const connection = state.publisherConnections.get(viewerId);
+  if (!connection) return createPublisherConnection(viewerId);
+  if (connection.negotiating || Date.now() - (connection.lastRestart || 0) < 2_000) return;
+  if ((connection.recoveryAttempts || 0) >= 2) return createPublisherConnection(viewerId, true);
+  connection.negotiating = true;
+  connection.lastRestart = Date.now();
+  connection.recoveryAttempts = (connection.recoveryAttempts || 0) + 1;
+  try {
+    if (connection.signalingState !== 'stable') await connection.setLocalDescription({ type: 'rollback' });
+    const offer = await connection.createOffer({ iceRestart: true });
+    await connection.setLocalDescription(offer);
+    sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
+  } finally { connection.negotiating = false; }
+}
+
+async function createPublisherConnection(viewerId, replace = false) {
   if (!state.localStream) return;
+  const existing = state.publisherConnections.get(viewerId);
+  if (existing && !replace && !['closed', 'failed'].includes(existing.connectionState)) {
+    return restartPublisherConnection(viewerId);
+  }
   closeConnection(state.publisherConnections, viewerId);
   const connection = makePeerConnection(viewerId, 'publisher');
+  connection.negotiationId = crypto.randomUUID();
+  connection.negotiating = true;
   state.publisherConnections.set(viewerId, connection);
   for (const track of state.localStream.getTracks()) {
     const sender = connection.addTrack(track, state.localStream);
@@ -1054,7 +1235,8 @@ async function createPublisherConnection(viewerId) {
   const offer = await connection.createOffer();
   if (state.publisherConnections.get(viewerId) !== connection) return;
   await connection.setLocalDescription(offer);
-  sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription });
+  connection.negotiating = false;
+  sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
 }
 
 async function applySenderQuality(sender, adaptiveTier = null) {
@@ -1062,27 +1244,32 @@ async function applySenderQuality(sender, adaptiveTier = null) {
   const preset = QUALITY_PRESETS[tier];
   const parameters = sender.getParameters();
   parameters.encodings ??= [{}];
+  if (!parameters.encodings.length) parameters.encodings.push({});
   parameters.encodings[0].maxBitrate = preset.bitrate;
   parameters.encodings[0].maxFramerate = preset.fps;
-  parameters.encodings[0].scaleResolutionDownBy = tier === 'data'
-    ? Math.max(1, (sender.track?.getSettings().width || 1280) / 1280) : 1;
+  const settings = sender.track?.getSettings() || {};
+  parameters.encodings[0].scaleResolutionDownBy = Math.max(1, (settings.width || preset.width) / preset.width, (settings.height || preset.height) / preset.height);
   parameters.degradationPreference = preset.degradation;
   await sender.setParameters(parameters);
 }
 
-async function acceptOffer(broadcasterId, description) {
-  closeConnection(state.viewerConnections, broadcasterId);
-  const connection = makePeerConnection(broadcasterId, 'viewer');
+async function acceptOffer(broadcasterId, description, connectionId) {
+  let connection = state.viewerConnections.get(broadcasterId);
+  if (!connection || connection.connectionState === 'closed' || connection.negotiationId !== connectionId) {
+    closeConnection(state.viewerConnections, broadcasterId);
+    connection = makePeerConnection(broadcasterId, 'viewer');
+    connection.negotiationId = connectionId;
+    connection.addEventListener('track', (event) => {
+      connection.remoteStream = event.streams[0];
+      renderStreamGrid();
+    });
+  }
   state.viewerConnections.set(broadcasterId, connection);
-  connection.addEventListener('track', (event) => {
-    connection.remoteStream = event.streams[0];
-    renderStreamGrid();
-  });
   await connection.setRemoteDescription(description);
   await flushIceCandidates(connection);
   const answer = await connection.createAnswer();
   await connection.setLocalDescription(answer);
-  sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription });
+  sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId });
 }
 
 async function flushIceCandidates(connection) {
@@ -1114,6 +1301,7 @@ function watchParticipant(participant) {
 }
 
 function stopWatchingParticipant(participantId, notify = true) {
+  if (notify) state.reconnectingWatchIds.delete(participantId);
   if (!state.watchingIds.has(participantId) && !state.viewerConnections.has(participantId)) return;
   if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId });
   state.watchingIds.delete(participantId);
@@ -1130,6 +1318,7 @@ function stopWatchingParticipant(participantId, notify = true) {
 }
 
 function stopWatching(notify = true) {
+  state.reconnectingWatchIds.clear();
   for (const participantId of [...state.watchingIds]) {
     if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId });
   }
@@ -1541,6 +1730,7 @@ function stopLocalRecording(participantId) {
 }
 
 function requestRemoteControl(participantId) {
+  if (state.internet) { showToast('Controle remoto disponível apenas no modo local nesta versão.'); return; }
   if (state.controllingId === participantId) return stopRemoteControl();
   const participant = state.participants.find((item) => item.id === participantId);
   if (!participant?.controlCapable || state.pendingControls.has(participantId)) return;
@@ -1717,9 +1907,10 @@ async function startSharing(source) {
   elements.sourceError.textContent = '';
   const preset = QUALITY_PRESETS[state.selectedQuality];
   const wantsAudio = elements.shareAudio.checked;
+  let stream;
   try {
     await window.discordiaDesktop.selectCaptureSource(source.id, wantsAudio);
-    const stream = await navigator.mediaDevices.getDisplayMedia({
+    stream = await navigator.mediaDevices.getDisplayMedia({
       audio: wantsAudio,
       video: {
         width: { ideal: preset.width, max: preset.width },
@@ -1729,6 +1920,11 @@ async function startSharing(source) {
     });
     const track = stream.getVideoTracks()[0];
     if (!track) throw new Error('A fonte não forneceu vídeo.');
+    await track.applyConstraints({
+      width: { ideal: preset.width, max: preset.width },
+      height: { ideal: preset.height, max: preset.height },
+      frameRate: { ideal: preset.fps, max: preset.fps }
+    });
     track.contentHint = 'detail';
     track.addEventListener('ended', () => stopSharing(), { once: true });
     state.localStream = stream;
@@ -1742,6 +1938,7 @@ async function startSharing(source) {
     sendSharePresence();
     startAdaptiveMonitor();
   } catch (error) {
+    if (stream && state.localStream !== stream) stream.getTracks().forEach((track) => track.stop());
     elements.sourceError.textContent = error.name === 'NotAllowedError'
       ? 'O compartilhamento foi cancelado.'
       : `Não foi possível compartilhar: ${error.message}`;
@@ -1775,7 +1972,10 @@ function updateShareStatus() {
   const preset = QUALITY_PRESETS[state.selectedQuality];
   elements.shareDot.classList.toggle('live', sharing);
   elements.shareTitle.textContent = sharing ? 'Sua tela está ao vivo' : 'Seu palco está livre';
-  elements.shareDetail.textContent = sharing ? state.selectedSourceName : 'Escolha tela, áudio e qualidade antes de transmitir';
+  const captured = state.localStream?.getVideoTracks()[0]?.getSettings();
+  elements.shareDetail.textContent = sharing
+    ? `${state.selectedSourceName} · captura ${captured?.width || '?'}×${captured?.height || '?'} · até ${Math.round(captured?.frameRate || 0)} fps`
+    : 'Escolha tela, áudio e qualidade antes de transmitir';
   elements.shareButton.textContent = sharing ? 'PARAR TRANSMISSÃO' : '●  COMPARTILHAR TELA';
   elements.shareButton.className = sharing ? 'danger-button broadcast-button' : 'primary broadcast-button';
   elements.shareMetrics.classList.toggle('hidden', !sharing);
@@ -1786,7 +1986,7 @@ function updateShareStatus() {
 function startAdaptiveMonitor() {
   clearInterval(state.adaptiveTimer);
   if (state.selectedQuality !== 'auto') return;
-  state.adaptiveTimer = setInterval(adaptPublisherConnections, 4_000);
+  state.adaptiveTimer = setInterval(adaptPublisherConnections, 2_000);
   adaptPublisherConnections();
 }
 
@@ -1800,23 +2000,20 @@ async function adaptPublisherConnections() {
   for (const connection of state.publisherConnections.values()) {
     if (connection.connectionState !== 'connected') continue;
     const metrics = await readPeerMetrics(connection).catch(() => ({}));
-    const nextTier = chooseAdaptiveTier(metrics);
-    if (connection.adaptiveCandidate === nextTier) connection.adaptiveCount = (connection.adaptiveCount || 0) + 1;
-    else {
-      connection.adaptiveCandidate = nextTier;
-      connection.adaptiveCount = 1;
-    }
-    if (!connection.adaptiveTier || nextTier === 'data' || connection.adaptiveCount >= 2) {
-      connection.adaptiveTier = connection.adaptiveTier === 'data' && nextTier === 'max' ? 'balanced' : nextTier;
+    const nextTier = window.DiscordiaAdvanced.advanceAdaptiveQuality(connection, metrics, Date.now());
+    if (connection.adaptiveTier !== nextTier) {
       const sender = connection.getSenders().find((item) => item.track?.kind === 'video');
-      if (sender) await applySenderQuality(sender, connection.adaptiveTier).catch(() => {});
+      if (sender) {
+        try { await applySenderQuality(sender, nextTier); connection.adaptiveTier = nextTier; }
+        catch { /* Keep the last successfully applied quality. */ }
+      }
     }
     tiers.push(connection.adaptiveTier || nextTier);
   }
   const tier = tiers.includes('data') ? 'data' : tiers.includes('balanced') ? 'balanced' : 'max';
   state.effectiveQualityLabel = tiers.length ? `Auto · ${QUALITY_PRESETS[tier].label}` : 'Automática';
   elements.networkQualityLabel.textContent = tiers.length
-    ? `REDE · ${tier === 'max' ? 'EXCELENTE' : tier === 'balanced' ? 'BOA' : 'ECONÔMICA'}`
+    ? `AUTO · ${tier === 'max' ? 'NITIDEZ + FLUIDEZ' : tier === 'balanced' ? 'PRIORIDADE NITIDEZ' : 'ECONOMIA'}`
     : 'REDE · AGUARDANDO';
   updateShareStatus();
   if (state.effectiveQualityLabel !== previousLabel) sendSharePresence();
@@ -1826,7 +2023,7 @@ async function adaptPublisherConnections() {
 async function readPeerMetrics(connection) {
   const reports = await connection.getStats();
   const previous = connection.metricSamples || new Map();
-  let availableBitrate = null, rtt = null, loss = null, bitrate = 0, fps = 0, width = 0, height = 0;
+  let availableBitrate = null, rtt = null, loss = null, bitrate = 0, fps = 0, width = 0, height = 0, qualityLimitationReason = null;
   reports.forEach((report) => {
     if (report.type === 'candidate-pair' && (report.nominated || report.selected) && report.state === 'succeeded') {
       availableBitrate = report.availableOutgoingBitrate ?? null;
@@ -1834,8 +2031,9 @@ async function readPeerMetrics(connection) {
     }
     if (['outbound-rtp', 'inbound-rtp', 'remote-inbound-rtp'].includes(report.type) && (report.kind || report.mediaType) === 'video') {
       const old = previous.get(report.id);
+      qualityLimitationReason = report.qualityLimitationReason ?? qualityLimitationReason;
       const bytes = report.bytesSent ?? report.bytesReceived ?? 0;
-      if (old && report.timestamp > old.timestamp && bytes >= old.bytes) bitrate = (bytes - old.bytes) * 8000 / (report.timestamp - old.timestamp);
+      if (report.type !== 'remote-inbound-rtp' && old && report.timestamp > old.timestamp && bytes >= old.bytes) bitrate += (bytes - old.bytes) * 8000 / (report.timestamp - old.timestamp);
       if (report.frameWidth) { width = report.frameWidth; height = report.frameHeight; fps = report.framesPerSecond || 0; }
       rtt = report.roundTripTime ?? rtt;
       if (report.fractionLost !== undefined) loss = report.fractionLost;
@@ -1848,7 +2046,7 @@ async function readPeerMetrics(connection) {
     }
   });
   connection.metricSamples = previous;
-  return { availableBitrate, rtt, loss, bitrate: Math.round(bitrate), fps, width, height };
+  return { availableBitrate, rtt, loss, bitrate: Math.round(bitrate), fps, width, height, qualityLimitationReason };
 }
 
 async function refreshStreamStats() {
@@ -1919,6 +2117,17 @@ async function openDiagnostics() {
 
 async function runDiagnostics() {
   if (!state.serverUrl) return;
+  if (state.internet) {
+    const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({ participantId, ...await readPeerMetrics(peer) })));
+    const rtts = peers.map((peer) => peer.rtt).filter((rtt) => Number.isFinite(rtt));
+    elements.diagnosticPing.textContent = rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length * 1000) + ' ms' : '—';
+    elements.diagnosticJitter.textContent = '—';
+    elements.diagnosticLoss.textContent = '—';
+    elements.diagnosticSummary.textContent = 'Internet direta (STUN), sem retransmissor pago. O RTT acima é das conexões WebRTC, não do Firebase. Algumas redes podem bloquear a transmissão direta.';
+    state.diagnostics = { mode: 'internet', signalingConnected: state.socket?.readyState === 1, peers, sampledAt: new Date().toISOString() };
+    elements.diagnosticDetails.textContent = JSON.stringify(state.diagnostics, null, 2);
+    return;
+  }
   if (elements.runDiagnosticsButton.disabled) return;
   elements.runDiagnosticsButton.disabled = true;
   elements.diagnosticSummary.textContent = 'Medindo seis amostras até o anfitrião…';
@@ -2091,7 +2300,7 @@ function readThemeControls() {
 
 function openGroupDialog() {
   elements.groupError.textContent = '';
-  elements.joinServerHint.textContent = state.serverUrl
+  elements.joinServerHint.textContent = state.internet ? 'Use um convite Internet deste projeto Firebase.' : state.serverUrl
     ? `Este convite será procurado no servidor ${serverIpForDisplay(state.serverUrl)}.`
     : '';
   openModal(elements.groupModal);
@@ -2111,6 +2320,23 @@ function showToast(message) {
 elements.loginTab.addEventListener('click', () => setAuthMode('login'));
 elements.registerTab.addEventListener('click', () => setAuthMode('register'));
 elements.joinModeButton.addEventListener('click', () => showAuthCredentials('join'));
+document.querySelector('#internet-mode-button').addEventListener('click', () => {
+  if (!window.DiscordiaFirebase?.configured) {
+    elements.connectionError.textContent = 'Firebase ainda não configurado. Siga docs/FIREBASE.md e preencha client/firebase-config.js.';
+    return;
+  }
+  showAuthCredentials('internet');
+});
+document.querySelector('#reset-password-button').addEventListener('click', async (event) => {
+  const email = document.querySelector('#email');
+  if (!email.value || !email.reportValidity()) { email.focus(); return; }
+  event.currentTarget.disabled = true;
+  try {
+    await window.DiscordiaFirebase.resetPassword(email.value);
+    elements.authError.textContent = 'Se houver uma conta com esse e-mail, você receberá instruções para redefinir a senha.';
+  } catch (error) { elements.authError.textContent = error.message; }
+  finally { document.querySelector('#reset-password-button').disabled = false; }
+});
 elements.modeBackButton.addEventListener('click', showConnectionChoice);
 elements.authForm.addEventListener('submit', submitAuth);
 elements.hostServerButton.addEventListener('click', () => hostOnThisComputer());
@@ -2162,6 +2388,7 @@ elements.compactSidebarButton.addEventListener('click', () => setCompactSidebar(
 elements.accentColor.addEventListener('input', readThemeControls);
 elements.baseColor.addEventListener('input', readThemeControls);
 elements.grainIntensity.addEventListener('input', readThemeControls);
+document.querySelector('#text-scale').addEventListener('input', (event) => setTextScale(event.target.value));
 elements.desktopNotifications.addEventListener('change', updateNotificationPreference);
 elements.resetThemeButton.addEventListener('click', () => applyTheme(DEFAULT_THEME));
 
@@ -2187,6 +2414,12 @@ window.addEventListener('online', () => {
   if (!state.token || state.socket?.readyState === WebSocket.OPEN) return;
   state.reconnectAttempts = 0;
   connectSocket();
+});
+window.addEventListener('focus', () => {
+  if (state.token && state.shouldReconnect && (!state.socket || state.socket.readyState === WebSocket.CLOSED)) {
+    state.reconnectAttempts = 0;
+    connectSocket();
+  }
 });
 window.addEventListener('offline', () => {
   revokeCollaboration();
@@ -2234,6 +2467,7 @@ setInterval(() => {
 setInterval(refreshStreamStats, 2_000);
 
 async function boot() {
+  setTextScale(localStorage.getItem('discordia-text-scale'));
   loadTheme();
   setCompactSidebar(localStorage.getItem('discordia-compact-sidebar') === 'true', false);
   selectQuality('auto');
@@ -2257,7 +2491,7 @@ async function boot() {
   }
   const minimumSplash = wait(1_650);
   setupUpdaterUi();
-  if (!state.pendingInvite && localStorage.getItem('discordia-host-mode') === 'true') await hostOnThisComputer({ automatic: true });
+  if (!state.pendingInvite && localStorage.getItem('discordia-last-mode') !== 'internet' && localStorage.getItem('discordia-host-mode') === 'true') await hostOnThisComputer({ automatic: true });
   await Promise.allSettled([restoreSession(), detectRadmin(), minimumSplash]);
   elements.splashView.classList.add('splash-exit');
   await wait(360);

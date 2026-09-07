@@ -1,0 +1,95 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "auth != null && (data.child('ownerId').val() === auth.uid || (root.child('members').child($room).child(auth.uid).exists() && !root.child('bans').child($room).child(auth.uid).exists()))",
+        ".write": "auth != null && ((!data.exists() && newData.child('ownerId').val() === auth.uid) || data.child('ownerId').val() === auth.uid)",
+        ".validate": "newData.hasChildren(['name', 'ownerId', 'inviteCode', 'inviteExpiresAt'])",
+        "name": { ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 40" },
+        "ownerId": { ".validate": "newData.val() === auth.uid && (!data.exists() || newData.val() === data.val())" },
+        "inviteCode": { ".validate": "newData.isString() && newData.val().matches(/^[A-F0-9]{10}$/)" },
+        "inviteExpiresAt": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+        "$other": { ".validate": false }
+      }
+    },
+    "invites": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!newData.exists() && root.child('rooms').child(data.val()).child('ownerId').val() === auth.uid) || (newData.isString() && root.child('rooms').child(newData.val()).child('ownerId').val() === auth.uid && root.child('rooms').child(newData.val()).child('inviteCode').val() === $code && (!data.exists() || data.val() === newData.val())))",
+        ".validate": "newData.isString() && $code.matches(/^[A-F0-9]{10}$/)"
+      }
+    },
+    "members": {
+      "$room": {
+        ".read": "auth != null && (root.child('rooms').child($room).child('ownerId').val() === auth.uid || (data.child(auth.uid).exists() && !root.child('bans').child($room).child(auth.uid).exists()))",
+        ".write": "auth != null && !newData.exists() && root.child('rooms').child($room).child('ownerId').val() === auth.uid",
+        "$uid": {
+          ".write": "auth != null && ((!newData.exists() && root.child('rooms').child($room).child('ownerId').val() === auth.uid && $uid !== auth.uid) || (auth.uid === $uid && !root.child('bans').child($room).child($uid).exists() && (root.child('rooms').child($room).child('ownerId').val() === auth.uid || (root.child('invites').child(newData.child('inviteCode').val()).val() === $room && root.child('rooms').child($room).child('inviteCode').val() === newData.child('inviteCode').val() && (root.child('rooms').child($room).child('inviteExpiresAt').val() === 0 || root.child('rooms').child($room).child('inviteExpiresAt').val() > now)))))",
+          ".validate": "newData.hasChildren(['username', 'inviteCode'])",
+          "username": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 24" },
+          "inviteCode": { ".validate": "newData.isString() && newData.val().matches(/^[A-F0-9]{10}$/)" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "userRooms": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$room": {
+          ".write": "auth != null && auth.uid === $uid && (!newData.exists() || root.child('members').child($room).child($uid).exists())",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
+    "bans": {
+      "$room": {
+        ".read": "auth != null && root.child('rooms').child($room).child('ownerId').val() === auth.uid",
+        ".write": "auth != null && root.child('rooms').child($room).child('ownerId').val() === auth.uid",
+        "$uid": {
+          ".validate": "$uid !== auth.uid && newData.hasChildren(['username'])",
+          "username": { ".validate": "newData.isString() && newData.val().length <= 24" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+    "presence": {
+      "$room": {
+        ".read": "auth != null && root.child('members').child($room).child(auth.uid).exists() && !root.child('bans').child($room).child(auth.uid).exists()",
+        ".write": "auth != null && !newData.exists() && root.child('rooms').child($room).child('ownerId').val() === auth.uid",
+        "$uid": {
+          "$session": {
+            ".write": "auth != null && auth.uid === $uid && (!newData.exists() || (root.child('members').child($room).child($uid).exists() && !root.child('bans').child($room).child($uid).exists()))",
+            ".validate": "newData.hasChildren(['username', 'sharing', 'started'])",
+            "username": { ".validate": "newData.isString() && newData.val().length <= 24" },
+            "sharing": { ".validate": "newData.isBoolean()" },
+            "started": { ".validate": "newData.isNumber() && newData.val() <= now + 60000" },
+            "sourceName": { ".validate": "newData.isString() && newData.val().length <= 120" },
+            "shareQuality": { ".validate": "newData.isString() && newData.val().length <= 50" },
+            "sharingAudio": { ".validate": "newData.isBoolean()" },
+            "controlCapable": { ".validate": "newData.val() === false" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    },
+    "signals": {
+      "$room": {
+        ".write": "auth != null && !newData.exists() && root.child('rooms').child($room).child('ownerId').val() === auth.uid",
+        "$recipient": {
+          ".read": "auth != null && auth.uid === $recipient && root.child('members').child($room).child(auth.uid).exists() && !root.child('bans').child($room).child(auth.uid).exists()",
+          ".write": "auth != null && auth.uid === $recipient && !newData.exists()",
+          "$message": {
+            ".write": "auth != null && ((!newData.exists() && data.child('senderId').val() === auth.uid) || (!data.exists() && newData.child('senderId').val() === auth.uid && root.child('members').child($room).child(auth.uid).exists() && root.child('members').child($room).child($recipient).exists() && !root.child('bans').child($room).child(auth.uid).exists() && !root.child('bans').child($room).child($recipient).exists()))",
+            ".validate": "newData.hasChildren(['senderId', 'payload', 'createdAt'])",
+            "senderId": { ".validate": "newData.val() === auth.uid" },
+            "payload": { ".validate": "newData.isString() && newData.val().length <= 60000" },
+            "createdAt": { ".validate": "newData.isNumber() && newData.val() >= now - 30000 && newData.val() <= now + 1000" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

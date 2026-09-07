@@ -1,0 +1,14 @@
+1 # - TELA DE LOGIN - # /
+/-> Quero criar uma tela de login unica! algo que pegue no coração de quem vai logar no aplicativo, quero uma tela de login padrão e
+minimalista! Quero algo com bordas finas com botões redondos bons tranquilos com cores tranquilas! Antes de entrar no app quero que a
+configuração de tema do aplicativo, seja feita logo na parte antes de logar!
+/-> A parte de configurar o tema: tem que ser parecido com o configuração de tema do zen-browser sabe? onde escolhemos:
+   | - granulação
+   | - uma dot e um espaço para mecher essa dot para controlar opacidade escuro claro...
+   | - uma parte de tipografias.
+/-> Quero que você pense em usuario!
+
+2 # - TELA DO APLICATIVO - # /
+/-> Quero que você melhore a parte de vizualizar o aplicativo! por exemplo! Quero tipografias maiores... quero headers mais simples porem
+bonitas e faceis quero sidebars simples e bonitas quero icones flutuando quero costumização de perfil foto bio e etc...
+/-> Quero melhoria dos bottões

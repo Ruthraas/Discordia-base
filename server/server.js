@@ -60,6 +60,13 @@ const server = http.createServer(async (request, response) => {
       return respondJson(response, 200, { iceServers: getIceServers() });
     }
 
+    if (request.method === 'GET' && url.pathname === '/api/session') {
+      return respondJson(response, 200, {
+        user: publicUser(user), token: createToken(user.id, TOKEN_SECRET),
+        groups: store.groupsForUser(user.id).map(publicGroup), iceServers: getIceServers()
+      });
+    }
+
     if (request.method === 'GET' && url.pathname === '/api/groups') {
       return respondJson(response, 200, { groups: store.groupsForUser(user.id).map(publicGroup) });
     }
@@ -212,6 +219,8 @@ server.on('upgrade', (request, socket, head) => {
 
     websocketServer.handleUpgrade(request, socket, head, (websocket) => {
       websocket.user = user;
+      const clientId = url.searchParams.get('clientId') || '';
+      websocket.clientId = /^[a-zA-Z0-9-]{8,64}$/.test(clientId) ? clientId : null;
       websocketServer.emit('connection', websocket);
     });
   } catch {
@@ -222,19 +231,24 @@ server.on('upgrade', (request, socket, head) => {
 websocketServer.on('connection', (socket) => {
   const userId = socket.user.id;
   const previous = clients.get(userId);
+  const resumed = previous && socket.clientId && previous.clientId === socket.clientId;
   if (previous) {
+    clearTimeout(previous.disconnectTimer);
     consent.clearUser(userId);
-    broadcastRoom(previous.groupId, { type: 'participant-left', participantId: userId });
+    if (!resumed) broadcastRoom(previous.groupId, { type: 'participant-left', participantId: userId });
     previous.socket.close(4001, 'Nova sessão iniciada');
   }
   clients.set(userId, {
+    ...(resumed ? previous : {}),
     socket,
-    groupId: null,
-    sharing: false,
-    sourceName: '',
-    shareQuality: '',
-    sharingAudio: false,
-    controlCapable: false,
+    clientId: socket.clientId,
+    disconnectTimer: null,
+    groupId: resumed ? previous.groupId : null,
+    sharing: resumed ? previous.sharing : false,
+    sourceName: resumed ? previous.sourceName : '',
+    shareQuality: resumed ? previous.shareQuality : '',
+    sharingAudio: resumed ? previous.sharingAudio : false,
+    controlCapable: resumed ? previous.controlCapable : false,
     approvedControllers: new Set(),
     realtimeWindowStartedAt: Date.now(),
     realtimeMessageCount: 0,
@@ -259,20 +273,31 @@ websocketServer.on('connection', (socket) => {
   socket.on('close', () => {
     const client = clients.get(userId);
     if (!client || client.socket !== socket) return;
-    const oldGroupId = client.groupId;
     consent.clearUser(userId);
-    clients.delete(userId);
-    for (const otherClient of clients.values()) otherClient.approvedControllers.delete(userId);
-    if (oldGroupId) broadcastRoom(oldGroupId, { type: 'participant-left', participantId: userId });
-    broadcastPresence(oldGroupId);
+    broadcastRoom(client.groupId, { type: 'participant-reconnecting', participantId: userId });
+    client.disconnectTimer = setTimeout(() => removeClient(userId, client), socket.clientId ? 12_000 : 0);
+    client.disconnectTimer.unref();
   });
 
   send(socket, { type: 'connected', participant: publicUser(socket.user) });
+  if (resumed) broadcastPresence(previous.groupId);
 });
+
+function removeClient(userId, client) {
+  if (clients.get(userId) !== client) return;
+  clearTimeout(client.disconnectTimer);
+  consent.clearUser(userId);
+  clients.delete(userId);
+  for (const other of clients.values()) other.approvedControllers.delete(userId);
+  if (client.groupId) broadcastRoom(client.groupId, { type: 'participant-left', participantId: userId });
+  broadcastPresence(client.groupId);
+}
 
 function handleSocketMessage(userId, message) {
   const client = clients.get(userId);
   if (!client) return;
+  if (message.type === 'ping') return send(client.socket, { type: 'pong' });
+  if (message.type === 'leave') { removeClient(userId, client); client.socket.close(1000); return; }
   if (['annotation', 'control-input'].includes(message.type) && !allowRealtimeMessage(client)) return;
 
   if (message.type === 'join-group') {
@@ -282,6 +307,7 @@ function handleSocketMessage(userId, message) {
     }
 
     const oldGroupId = client.groupId;
+    if (oldGroupId === group.id) { broadcastPresence(group.id); return; }
     consent.clearUser(userId);
     if (oldGroupId && oldGroupId !== group.id) broadcastRoom(oldGroupId, { type: 'participant-left', participantId: userId });
     client.groupId = group.id;
@@ -376,7 +402,7 @@ function handleSocketMessage(userId, message) {
     return;
   }
 
-  if (['watch-request', 'offer', 'answer', 'ice-candidate', 'watch-stopped'].includes(message.type)) {
+  if (['watch-request', 'offer', 'answer', 'ice-candidate', 'ice-restart', 'watch-stopped'].includes(message.type)) {
     const target = clients.get(String(message.targetId || ''));
     if (!target || target.groupId !== client.groupId) return;
     if (message.type === 'watch-stopped') {
@@ -547,12 +573,10 @@ server.listen(PORT, HOST, () => {
 
 const heartbeat = setInterval(() => {
   for (const [userId, client] of clients) {
+    if (client.socket.readyState !== WebSocket.OPEN) continue;
     if (!client.alive) {
       consent.clearUser(userId);
       client.socket.terminate();
-      clients.delete(userId);
-      if (client.groupId) broadcastRoom(client.groupId, { type: 'participant-left', participantId: userId });
-      if (client.groupId) broadcastPresence(client.groupId);
       continue;
     }
     client.alive = false;

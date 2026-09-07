@@ -1,6 +1,8 @@
-# Discordia
+# Screen Share
 
-Aplicativo Windows minimalista para compartilhar uma janela ou a tela inteira dentro de um grupo privado. Não há e-mail, câmera nem chamada de voz: cada conta usa somente nome de usuário e senha.
+Aplicativo Windows minimalista para compartilhar uma janela ou a tela inteira dentro de um grupo privado, sem câmera ou chamada de voz.
+
+O novo modo **Internet** usa contas Firebase por e-mail/senha e não exige Radmin. Para ativá-lo, siga o [passo a passo do Firebase](docs/FIREBASE.md). O modo local mantém as contas antigas por nome e senha. A integração online requer a configuração do seu projeto; não está ativa no instalador já publicado.
 
 ## Download para os amigos
 
@@ -10,11 +12,13 @@ Envie aos seus amigos somente este link:
 https://github.com/Ruthraas/Discordia/releases/latest
 ```
 
-Na página, a pessoa baixa `Discordia-Setup-0.5.0.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos. Basta instalar o Discordia e o Radmin VPN.
+Na página, a pessoa baixa o instalador `Screen-Share-Setup-0.5.1.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos.
 
-A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.0` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**. Não é necessário enviar outro `.exe` manualmente.
+A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.1` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**.
 
-## Novidades da versão 0.5.0
+## Novidades da versão 0.5.1
+
+Esta release inclui o modo Internet com Firebase e as correções de reconexão, nitidez, sessão persistente e tipografia legível. [Leia as notas da versão](docs/releases/0.5.1.md).
 
 - convite inteligente `discordia://` com IP Radmin e grupo em um único link, QR Code e entrada automática depois do login;
 - histórico de servidores com favoritos;
@@ -29,7 +33,7 @@ A versão `0.3.0` introduziu a atualização automática. Quem já a possui rece
 - notificações de novas transmissões e atalhos globais;
 - atualização do Electron e auditoria das dependências sem vulnerabilidades conhecidas.
 
-Atualize o anfitrião e os convidados para usar os novos recursos. [Leia as notas da versão e seus limites](docs/releases/0.5.0.md).
+Atualize anfitrião e convidados. [Leia as notas da versão e os limites](docs/releases/0.5.1.md).
 
 O teste HTTP mede respostas ao anfitrião e não determina sozinho a capacidade para 1080p60. O controle remoto é experimental, depende das permissões do Windows e fica limitado a telas inteiras; use Ctrl+Shift+X no anfitrião para revogar imediatamente. A gravação exige autorização e salva em WebM diretamente no disco. Desenhos desaparecem em 15 segundos; o apontador desaparece ao ficar parado.
 
@@ -90,7 +94,7 @@ Antes de abrir o Discordia, clique com o botão direito no computador anfitrião
 
 ### 2. Iniciar o servidor no computador anfitrião
 
-1. Instale e abra o `Discordia-Setup-0.5.0.exe`.
+1. Instale e abra o `Screen-Share-Setup-0.5.1.exe`.
 2. Na tela inicial, escolha **Hospedar neste PC**.
 3. O Discordia localizará o adaptador Radmin e mostrará algo como `Servidor ativo em 26.123.45.67:3210`.
 4. Se o Firewall do Windows perguntar, permita o Discordia na rede usada pelo Radmin. Não é necessário desligar o firewall.
@@ -107,7 +111,7 @@ Na primeira vez, o anfitrião precisa clicar em **Hospedar neste PC**. O Discord
 
 ### 4. Conectar o computador do amigo
 
-1. Instale e abra o mesmo `Discordia-Setup-0.5.0.exe`.
+1. Instale e abra o mesmo `Screen-Share-Setup-0.5.1.exe`.
 2. Escolha **Entrar em um servidor**.
 3. No campo **IP do anfitrião no Radmin**, digite o IP `26.x.x.x` recebido.
 4. Clique em **Criar conta** e escolha o próprio nome de usuário e senha.

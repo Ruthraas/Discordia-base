@@ -27,6 +27,8 @@
       const url = new URL(match[0]);
       const host = url.searchParams.get('host') || '';
       const code = normalizeInviteCode(url.searchParams.get('code') || url.searchParams.get('grupo'));
+      const project = url.searchParams.get('project');
+      if (project && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(project) && code) return { host: project, code, internet: true };
       if (!isAllowedHost(host) || !code) return null;
       return { host: host === 'localhost' ? '127.0.0.1' : host, code };
     } catch {
@@ -59,9 +61,38 @@
     const bitrate = Number(metrics.availableBitrate) || Infinity;
     const rtt = Number(metrics.rtt) || 0;
     const loss = Number(metrics.loss) || 0;
-    if (loss >= 0.08 || rtt >= 0.24 || bitrate < 3_200_000) return 'data';
-    if (loss >= 0.025 || rtt >= 0.12 || bitrate < 6_500_000) return 'balanced';
+    if (loss >= 0.08 || (bitrate < 2_000_000 && (loss >= 0.025 || rtt >= 0.45))) return 'data';
+    if (loss >= 0.025 || metrics.qualityLimitationReason === 'cpu' ||
+        (bitrate < 7_000_000 && metrics.qualityLimitationReason === 'bandwidth')) return 'balanced';
     return 'max';
+  }
+
+  function advanceAdaptiveQuality(peer, metrics, now) {
+    const current = peer.adaptiveTier || 'max';
+    // Congestion estimates start low: give WebRTC time to probe the path.
+    if (now - (peer.connectedAt ?? now) < 12_000) return current;
+    const candidate = chooseAdaptiveTier(metrics);
+    if (peer.adaptiveCandidate !== candidate) {
+      peer.adaptiveCandidate = candidate;
+      peer.candidateSince = now;
+    }
+    const order = ['data', 'balanced', 'max'];
+    const loss = metrics.loss, rtt = metrics.rtt;
+    const healthy = loss !== null && loss !== undefined && loss < 0.015 && rtt !== null && rtt !== undefined && rtt < 0.25;
+    if (!healthy) peer.healthySince = null;
+    else peer.healthySince ??= now;
+    if (order.indexOf(candidate) < order.indexOf(current) && now - peer.candidateSince >= 6_000) {
+      peer.healthySince = null;
+      return candidate;
+    }
+    // A bitrate ceiling also caps the estimate. Periodically probe one tier up
+    // on a demonstrably healthy path instead of locking forever at 720p.
+    if (healthy && now - peer.healthySince >= 16_000 && current !== 'max') {
+      peer.healthySince = now;
+      peer.candidateSince = now;
+      return order[order.indexOf(current) + 1];
+    }
+    return current;
   }
 
   function isAllowedHost(host) {
@@ -76,5 +107,5 @@
     const w = (videoWidth || width) * ratio, h = (videoHeight || height) * ratio;
     return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
   }
-  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, isAllowedHost, videoArea };
+  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, advanceAdaptiveQuality, isAllowedHost, videoArea };
 });
