@@ -52,6 +52,14 @@ async function login(email, password, name, register) {
   } catch (error) { throw friendly(error); }
 }
 
+async function updateAccountProfile(name) {
+  await initialize();
+  const displayName = String(name || '').trim();
+  if (displayName.length < 3 || displayName.length > 24) throw new Error('Use um nome de 3 a 24 caracteres.');
+  await updateProfile(auth.currentUser, { displayName });
+  return user();
+}
+
 async function groups() {
   const ids = await read('userRooms/' + uid()) || {};
   const found = await Promise.all(Object.keys(ids).map(async (id) => {
@@ -273,7 +281,7 @@ const ALLOWED_MESSAGES = new Set(['watch-request', 'offer', 'answer', 'ice-candi
 
 window.DiscordiaFirebase = {
   configured, projectId: config.projectId,
-  login,
+  login, updateAccountProfile,
   restore: async () => { await initialize(); return auth.currentUser ? user() : null; },
   logout: async () => { if (auth) await signOut(auth); },
   resetPassword: async (email) => { try { await initialize(); await sendPasswordResetEmail(auth, email.trim()); } catch (error) { throw friendly(error); } },

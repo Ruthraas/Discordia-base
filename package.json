@@ -1,9 +1,9 @@
 {
   "name": "screen-share",
-  "version": "0.5.5",
+  "version": "0.6.0",
   "description": "Grupos privados para compartilhar janelas e telas com amigos.",
   "main": "electron/main.js",
-  "author": "Discordia",
+  "author": "Screen Share",
   "license": "UNLICENSED",
   "private": true,
   "homepage": "https://github.com/Ruthraas/Discordia",
@@ -64,10 +64,9 @@
     },
     "files": [
       "electron/**/*",
+      "!electron/host-server.js",
       "client/**/*",
       "!client/firebase-client.js",
-      "server/**/*",
-      "!server/data/**/*",
       "package.json"
     ],
     "publish": [

@@ -17,15 +17,15 @@
         <p class="splash-name">SCREEN SHARE</p>
         <p class="splash-phrase">Seu grupo. Sua tela. Só vocês.</p>
       </div>
-      <span class="splash-version">PRIVATE NETWORK / 0.5.5</span>
+      <span class="splash-version">SCREEN SHARE / 0.6</span>
     </section>
 
     <section id="auth-view" class="auth-view hidden">
       <header class="auth-header window-drag">
         <div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span>SCREEN SHARE</span></div>
         <div class="auth-header-actions">
-          <button class="update-button" data-update-action type="button">VERSÃO 0.5.5</button>
-          <div class="network-pill"><i></i> INTERNET / LOCAL</div>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.6.0</button>
+          <div class="network-pill"><i></i> ACESSO ONLINE</div>
         </div>
       </header>
 
@@ -61,30 +61,30 @@
         <section class="auth-panel">
           <div class="panel-heading">
             <p class="eyebrow">CONEXÃO PRIVADA</p>
-            <h2 id="auth-panel-title">Como você quer entrar?</h2>
-            <p id="auth-panel-copy">Entre pela Internet com Firebase ou use a rede local/Radmin.</p>
+            <h2 id="auth-panel-title">Bom ter você aqui.</h2>
+            <p id="auth-panel-copy">Entre com sua conta para encontrar seus grupos e amigos.</p>
           </div>
 
-          <div id="connection-choice" class="connection-choice">
+          <div id="connection-choice" class="connection-choice hidden">
             <button id="internet-mode-button" class="connection-mode featured" type="button">
               <span class="mode-icon join-icon"><i></i></span>
-              <span><strong>ENTRAR PELA INTERNET</strong><small>Conta Firebase · sem Radmin</small></span><b>→</b>
+              <span><strong>CONTINUAR</strong><small>Entre com sua conta</small></span><b>→</b>
             </button>
             <button id="join-mode-button" class="connection-mode" type="button">
               <span class="mode-icon join-icon"><i></i></span>
-              <span><strong>ENTRAR EM UM SERVIDOR</strong><small>Digite o IP Radmin do anfitrião</small></span>
+              <span><strong>MODO ANTIGO</strong><small>Indisponível nesta versão</small></span>
               <b>→</b>
             </button>
             <button id="host-server-button" class="connection-mode featured" type="button">
               <span class="mode-icon host-icon"><i></i></span>
-              <span><strong>HOSPEDAR NESTE PC</strong><small>Use seu IP Radmin e convide seus amigos</small></span>
+              <span><strong>MODO ANTIGO</strong><small>Indisponível nesta versão</small></span>
               <b>→</b>
             </button>
           </div>
           <p id="connection-error" class="form-error connection-error" aria-live="polite"></p>
 
-          <div id="auth-credentials" class="auth-credentials hidden">
-            <button id="mode-back-button" class="mode-back text-button" type="button">← TROCAR MODO</button>
+          <div id="auth-credentials" class="auth-credentials">
+            <button id="mode-back-button" class="mode-back text-button hidden" type="button">← TROCAR MODO</button>
 
             <div id="host-status-card" class="host-status-card hidden">
               <span><i></i><span><strong>SERVIDOR ONLINE</strong><small id="host-address"></small></span></span>
@@ -105,14 +105,14 @@
               <label for="password">SENHA</label>
               <input id="password" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" placeholder="••••••••" required />
 
-              <label for="server-url">IP DO ANFITRIÃO NO RADMIN</label>
+              <label for="server-url">ENDEREÇO DO MODO ANTIGO</label>
               <div class="ip-field">
                 <span class="ip-status-dot"></span>
                 <input id="server-url" name="server-url" type="text" inputmode="decimal" spellcheck="false" placeholder="26.123.45.67" required />
                 <span class="port-suffix">:3210</span>
               </div>
               <div class="field-help">
-                <span id="radmin-status">Todos precisam estar na mesma rede Radmin VPN.</span>
+                <span id="radmin-status">Modo antigo indisponível.</span>
                 <button id="local-ip-button" class="text-button" type="button">USAR LOCALHOST</button>
               </div>
               <div id="recent-servers" class="recent-servers hidden"></div>
@@ -122,13 +122,15 @@
               <button id="auth-submit" class="primary full" type="submit">ENTRAR</button>
               <button id="reset-password-button" class="text-button internet-field hidden" type="button">ESQUECI MINHA SENHA</button>
             </form>
+            <button id="login-connection-test" class="quiet-button full connection-test-button" type="button">TESTAR MINHA INTERNET</button>
+            <p id="login-connection-result" class="connection-test-result" aria-live="polite">Confira sua conexão antes de entrar.</p>
           </div>
         </section>
       </main>
 
       <footer class="auth-footer">
         <span>© SCREEN SHARE</span>
-        <span>WEBRTC / CONEXÃO DIRETA</span>
+        <span>CONEXÃO PRIVADA</span>
       </footer>
     </section>
 
@@ -137,18 +139,19 @@
         <div class="brand app-brand"><span class="brand-mark" aria-hidden="true">S</span><span>SCREEN SHARE</span><small>SCREEN STUDIO</small></div>
         <div class="header-center">
           <span class="header-line"></span>
-          <span>PRIVATE NETWORK</span>
+          <span>SEU ESPAÇO PRIVADO</span>
           <span class="header-line"></span>
         </div>
         <div class="header-actions">
           <button id="connection-status" class="connection-pill" type="button" title="Estado da conexão"><i></i><span>CONECTANDO</span></button>
-          <button class="update-button" data-update-action type="button">VERSÃO 0.5.5</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.6.0</button>
           <button id="diagnostics-button" class="header-icon-button" type="button" title="Diagnóstico de conexão" aria-label="Diagnóstico de conexão">⌁</button>
           <button id="settings-button" class="header-icon-button" type="button" title="Personalizar aparência" aria-label="Personalizar aparência">✦</button>
           <button id="compact-sidebar-button" class="header-icon-button" type="button" title="Recolher barra de espaços" aria-label="Recolher barra de espaços">◧</button>
           <div class="profile-card compact">
             <span id="profile-avatar" class="avatar"></span>
             <div class="profile-copy"><strong id="profile-name"></strong><span><i></i> ONLINE</span></div>
+            <button id="profile-settings-button" class="icon-button" title="Editar perfil" aria-label="Editar perfil">✎</button>
             <button id="logout-button" class="icon-button logout-icon" title="Sair" aria-label="Sair">↗</button>
           </div>
         </div>
@@ -209,7 +212,7 @@
                 <span id="live-count" class="live-count">0 AO VIVO</span>
               </div>
               <div id="participant-list" class="participant-list"></div>
-              <div class="people-tip"><span>⌁</span><p>Conexão direta pela sua rede Radmin. Quanto melhor o ping, mais fluida a transmissão.</p></div>
+              <div class="people-tip"><span>⌁</span><p>A transmissão busca a melhor rota disponível. O modo automático ajusta a qualidade quando a Internet oscila.</p></div>
             </aside>
           </div>
 
@@ -345,14 +348,33 @@
       </div>
     </div>
 
+    <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card compact-modal">
+        <button class="modal-close" data-close-modal="profile-modal" type="button">×</button>
+        <p class="eyebrow">SEU PERFIL</p>
+        <h2>Como você aparece.</h2>
+        <p class="muted">Deixe um nome e uma mensagem curta para seus amigos.</p>
+        <form id="profile-form" class="modal-section">
+          <label for="profile-display-name">NOME</label>
+          <input id="profile-display-name" minlength="3" maxlength="24" required />
+          <label for="profile-bio">SOBRE VOCÊ</label>
+          <input id="profile-bio" maxlength="80" placeholder="Ex.: jogando, trabalhando, criando..." />
+          <label for="profile-color">COR DO AVATAR</label>
+          <input id="profile-color" type="color" value="#9ec9ac" />
+          <button class="primary full" type="submit">SALVAR PERFIL</button>
+          <p id="profile-error" class="form-error" aria-live="polite"></p>
+        </form>
+      </div>
+    </div>
+
     <div id="diagnostics-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
       <div class="modal-card diagnostics-modal-card">
         <button class="modal-close" data-close-modal="diagnostics-modal" type="button">×</button>
         <p class="eyebrow">SAÚDE DA REDE</p>
         <h2>Diagnóstico.</h2>
-        <p class="muted">Mede o caminho até o anfitrião e resume as conexões WebRTC ativas.</p>
+        <p class="muted">Confira se sua Internet está pronta para transmitir ou assistir.</p>
         <div class="diagnostic-grid">
-          <div><span>SERVIDOR</span><strong id="diagnostic-server">—</strong></div>
+          <div><span>CONEXÃO</span><strong id="diagnostic-server">—</strong></div>
           <div><span>LATÊNCIA</span><strong id="diagnostic-ping">—</strong></div>
           <div><span>OSCILAÇÃO</span><strong id="diagnostic-jitter">—</strong></div>
           <div><span>FALHAS NO TESTE</span><strong id="diagnostic-loss">—</strong></div>

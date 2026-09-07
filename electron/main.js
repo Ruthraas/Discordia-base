@@ -2,7 +2,6 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { app, BrowserWindow, clipboard, desktopCapturer, dialog, globalShortcut, ipcMain, screen, session } = require('electron');
 const QRCode = require('qrcode');
-const { findRadminIp, startEmbeddedServer, stopEmbeddedServer } = require('./host-server');
 const { RemoteInputController } = require('./remote-control');
 const { RecordingFiles } = require('./recordings');
 const { pathToFileURL } = require('node:url');
@@ -21,11 +20,6 @@ const applicationUrl = pathToFileURL(path.join(__dirname, '..', 'client', 'index
 let remoteLeaseExpires = 0;
 let quitAfterSaving = false;
 let closeReady = false;
-const embeddedServerPort = Number(process.env.DISCORDIA_PORT || 3210);
-
-// O Discordia usa a LAN virtual confiável do Radmin VPN. O WebRTC precisa ver
-// o endereço real do adaptador 26/8, em vez de substituí-lo por um nome mDNS.
-app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
 // Mantém a captura e as conexões WebRTC ativas quando a janela é minimizada.
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 
@@ -150,7 +144,6 @@ app.whenReady().then(() => {
     return clipboard.readText() === text;
   });
 
-  ipcMain.handle('network:radmin-info', () => ({ ip: findRadminIp(), port: embeddedServerPort }));
   ipcMain.handle('app:version', () => app.getVersion());
   ipcMain.handle('invite:get-pending', () => {
     const value = pendingInviteUrl;
@@ -208,10 +201,6 @@ app.whenReady().then(() => {
     mainWindow?.close();
   });
 
-  ipcMain.handle('server:start', async () => {
-    return startEmbeddedServer(app.getPath('userData'), { port: embeddedServerPort });
-  });
-
   createWindow();
   if (process.env.DISCORDIA_SMOKE_TEST !== '1') registerGlobalShortcuts();
   registerUpdaterIpc();
@@ -240,7 +229,6 @@ app.on('before-quit', (event) => {
     event.preventDefault();
     recordings.finishAll().finally(() => { quitAfterSaving = true; app.quit(); });
   }
-  stopEmbeddedServer();
 });
 
 function registerProtocol() {

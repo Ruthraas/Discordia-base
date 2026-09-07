@@ -14,8 +14,6 @@ contextBridge.exposeInMainWorld('discordiaDesktop', {
   appendRecording: (id, bytes) => ipcRenderer.invoke('recording:append', id, bytes),
   finishRecording: (id) => ipcRenderer.invoke('recording:finish', id),
   finishClose: () => ipcRenderer.invoke('window:finish-close'),
-  getRadminInfo: () => ipcRenderer.invoke('network:radmin-info'),
-  startServer: () => ipcRenderer.invoke('server:start'),
   getAppVersion: () => ipcRenderer.invoke('app:version'),
   getUpdateStatus: () => ipcRenderer.invoke('update:get-status'),
   checkForUpdates: () => ipcRenderer.invoke('update:check'),

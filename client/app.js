@@ -45,6 +45,13 @@ const elements = {
   groupCount: document.querySelector('#group-count'),
   profileAvatar: document.querySelector('#profile-avatar'),
   profileName: document.querySelector('#profile-name'),
+  profileSettingsButton: document.querySelector('#profile-settings-button'),
+  profileModal: document.querySelector('#profile-modal'),
+  profileForm: document.querySelector('#profile-form'),
+  profileDisplayName: document.querySelector('#profile-display-name'),
+  profileBio: document.querySelector('#profile-bio'),
+  profileColor: document.querySelector('#profile-color'),
+  profileError: document.querySelector('#profile-error'),
   logoutButton: document.querySelector('#logout-button'),
   newGroupButton: document.querySelector('#new-group-button'),
   emptyCreateButton: document.querySelector('#empty-create-button'),
@@ -187,7 +194,7 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.5.5' }
+  updateStatus: { state: 'idle', currentVersion: '0.6.0' }
 };
 
 function showAuthCredentials(mode) {
@@ -208,8 +215,8 @@ function showAuthCredentials(mode) {
     : 'Use sua conta e o IP Radmin enviado pelo anfitrião.';
   if (state.internet) {
     state.isHost = false;
-    elements.authPanelTitle.textContent = 'Entre pela Internet.';
-    elements.authPanelCopy.textContent = 'Sua conta Firebase, sem Radmin. Use e-mail e senha.';
+    elements.authPanelTitle.textContent = 'Bom ter você aqui.';
+    elements.authPanelCopy.textContent = 'Use seu e-mail e sua senha para continuar.';
   }
   renderRecentServers();
   setTimeout(() => (state.internet ? document.querySelector('#email') : mode === 'host' ? elements.username : elements.serverUrl).focus(), 40);
@@ -230,13 +237,7 @@ function configureAuthFields() {
 }
 
 function showConnectionChoice() {
-  state.connectionMode = null;
-  elements.authCredentials.classList.add('hidden');
-  elements.connectionChoice.classList.remove('hidden');
-  elements.authPanelTitle.textContent = 'Como você quer entrar?';
-  elements.authPanelCopy.textContent = 'Entre pela Internet com Firebase ou use a rede local/Radmin.';
-  elements.authError.textContent = '';
-  elements.connectionError.textContent = '';
+  showAuthCredentials('internet');
 }
 
 function setAuthMode(mode) {
@@ -326,12 +327,13 @@ function connectionFriendlyError(error) {
 async function enterApplication() {
   if (state.internet) state.iceServers = DEFAULT_ICE_SERVERS;
   document.querySelector('.people-tip p').textContent = state.internet
-    ? 'Vídeo direto pela Internet. Algumas redes exigem um retransmissor, não incluído neste modo gratuito.'
+    ? 'A transmissão busca a melhor rota disponível. O modo automático reage quando a Internet oscila.'
     : 'Conexão direta pela sua rede Radmin. A qualidade depende da rede e do computador de quem transmite.';
   elements.authView.classList.add('hidden');
   elements.appView.classList.remove('hidden');
   elements.profileName.textContent = state.user.username;
   elements.profileAvatar.textContent = state.user.username.slice(0, 1).toUpperCase();
+  applySavedProfile();
   updateConnectionStatus('reconnecting', 'CONECTANDO');
   renderGroups();
   connectSocket();
@@ -770,7 +772,7 @@ async function copyInvite() {
       ? await window.discordiaDesktop.copyText(invite)
       : await navigator.clipboard.writeText(invite).then(() => true);
     if (!copied) throw new Error('O clipboard não confirmou a cópia.');
-    showToast(state.internet ? 'Convite Internet copiado · não precisa de Radmin.' : 'Convite inteligente copiado · IP e código incluídos.');
+    showToast(state.internet ? 'Convite copiado. Envie para quem você quer chamar.' : 'Convite copiado · endereço e código incluídos.');
   } catch {
     showToast(`Não foi possível copiar. Código: ${state.activeGroup.inviteCode}`);
   }
@@ -911,7 +913,7 @@ function connectSocket() {
     lastResponse = Date.now();
     state.reconnectAttempts = 0;
     const hostIp = serverIpForDisplay(state.serverUrl);
-    updateConnectionStatus('connected', state.internet ? 'INTERNET · FIREBASE' : state.isHost ? `HOST · ${hostIp}` : `CONECTADO · ${hostIp}`);
+    updateConnectionStatus('connected', state.internet ? 'ONLINE' : state.isHost ? `HOST · ${hostIp}` : `CONECTADO · ${hostIp}`);
     if (state.activeGroup) {
       sendSocket({ type: 'join-group', groupId: state.activeGroup.id });
       if (state.localStream) sendSharePresence();
@@ -1479,7 +1481,7 @@ function renderStreamGrid() {
       if (!own && participant.controlCapable) toolbar.append(makeStreamTool('↗', 'Solicitar controle remoto', () => requestRemoteControl(participantId), state.controllingId === participantId));
     }
     if (!own) toolbar.append(makeStreamTool('↙', 'Minimizar transmissão', () => minimizeStream(participantId)));
-    toolbar.append(makeStreamTool('⛶', 'Tela cheia', () => tile.requestFullscreen().catch(() => {})));
+    toolbar.append(makeStreamTool('⛶', 'Tela cheia', () => toggleStreamFullscreen(tile)));
     if (!own) toolbar.append(makeStreamTool('×', 'Parar de assistir', () => stopWatchingParticipant(participantId)));
     const label = document.createElement('div');
     label.className = 'stream-label';
@@ -1513,6 +1515,26 @@ function makeStreamTool(symbol, title, onClick, active = false) {
   button.textContent = symbol;
   button.addEventListener('click', onClick);
   return button;
+}
+
+async function toggleStreamFullscreen(tile) {
+  if (!tile?.isConnected) return;
+  if (document.fullscreenElement === tile) {
+    await document.exitFullscreen().catch(() => {});
+    return;
+  }
+  if (tile.classList.contains('theater-fullscreen')) {
+    tile.classList.remove('theater-fullscreen');
+    return;
+  }
+  try {
+    await tile.requestFullscreen({ navigationUI: 'hide' });
+  } catch {
+    // Some Windows/Electron combinations refuse element fullscreen. The
+    // theater fallback occupies the whole app and remains escapable.
+    tile.classList.add('theater-fullscreen');
+    tile.focus({ preventScroll: true });
+  }
 }
 
 function getStreamAudio(participantId) {
@@ -2153,14 +2175,29 @@ async function openDiagnostics() {
 async function runDiagnostics() {
   if (!state.serverUrl) return;
   if (state.internet) {
-    const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({ participantId, ...await readPeerMetrics(peer) })));
+    if (elements.runDiagnosticsButton.disabled) return;
+    elements.runDiagnosticsButton.disabled = true;
+    elements.diagnosticSummary.textContent = 'Testando sua Internet e as transmissões ativas…';
+    const serviceStarted = performance.now();
+    let serviceLatency = null;
+    try {
+      await fetch('https://securetoken.googleapis.com/', { mode: 'no-cors', cache: 'no-store' });
+      serviceLatency = Math.round(performance.now() - serviceStarted);
+    } catch { /* The friendly summary below handles an unreachable service. */ }
+    const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({ participantId, ...await readPeerMetrics(peer).catch(() => ({})) })));
     const rtts = peers.map((peer) => peer.rtt).filter((rtt) => Number.isFinite(rtt));
-    elements.diagnosticPing.textContent = rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length * 1000) + ' ms' : '—';
+    const peerLatency = rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length * 1000) : null;
+    elements.diagnosticPing.textContent = `${peerLatency ?? serviceLatency ?? '—'}${peerLatency !== null || serviceLatency !== null ? ' ms' : ''}`;
     elements.diagnosticJitter.textContent = '—';
     elements.diagnosticLoss.textContent = '—';
-    elements.diagnosticSummary.textContent = 'Internet direta (STUN), sem retransmissor pago. O RTT acima é das conexões WebRTC, não do Firebase. Algumas redes podem bloquear a transmissão direta.';
-    state.diagnostics = { mode: 'internet', signalingConnected: state.socket?.readyState === 1, peers, sampledAt: new Date().toISOString() };
-    elements.diagnosticDetails.textContent = JSON.stringify(state.diagnostics, null, 2);
+    elements.diagnosticSummary.textContent = serviceLatency === null ? 'Não conseguimos alcançar o serviço agora. Verifique sua Internet, firewall ou VPN.'
+      : peerLatency !== null ? (peerLatency < 180 ? 'A transmissão está respondendo bem.' : 'A transmissão está lenta. O modo automático reduzirá a qualidade para tentar estabilizar.')
+        : 'Sua Internet está respondendo. Inicie ou assista a uma transmissão para medir a conexão entre as telas.';
+    state.diagnostics = { mode: 'internet', signalingConnected: state.socket?.readyState === 1, serviceLatency, peers, sampledAt: new Date().toISOString() };
+    elements.diagnosticDetails.textContent = peers.length
+      ? peers.map((peer) => `${peer.state || 'conectando'} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'}`).join('\n')
+      : 'Nenhuma transmissão ativa agora.';
+    elements.runDiagnosticsButton.disabled = false;
     return;
   }
   if (elements.runDiagnosticsButton.disabled) return;
@@ -2345,9 +2382,68 @@ function readThemeControls() {
   applyTheme({ accent: elements.accentColor.value, base: elements.baseColor.value, grain: Number(elements.grainIntensity.value) });
 }
 
+function readSavedProfile() {
+  try { return JSON.parse(localStorage.getItem('screenshare-profile')) || {}; }
+  catch { return {}; }
+}
+
+function applySavedProfile() {
+  if (!state.user) return;
+  const profile = readSavedProfile();
+  const name = String(profile.name || state.user.username).trim();
+  elements.profileName.textContent = name;
+  elements.profileAvatar.textContent = name.slice(0, 1).toUpperCase();
+  elements.profileAvatar.style.background = profile.color || '';
+  elements.profileAvatar.title = profile.bio || name;
+}
+
+function openProfileSettings() {
+  const profile = readSavedProfile();
+  elements.profileDisplayName.value = profile.name || state.user?.username || '';
+  elements.profileBio.value = profile.bio || '';
+  elements.profileColor.value = profile.color || '#9ec9ac';
+  elements.profileError.textContent = '';
+  openModal(elements.profileModal);
+}
+
+async function saveProfile(event) {
+  event.preventDefault();
+  const name = elements.profileDisplayName.value.trim();
+  if (name.length < 3) { elements.profileError.textContent = 'Escolha um nome com pelo menos 3 letras.'; return; }
+  elements.profileForm.querySelector('button[type="submit"]').disabled = true;
+  try {
+    if (state.internet) await window.DiscordiaFirebase.updateAccountProfile(name);
+    localStorage.setItem('screenshare-profile', JSON.stringify({ name, bio: elements.profileBio.value.trim(), color: elements.profileColor.value }));
+    state.user.username = name;
+    persistSession();
+    applySavedProfile();
+    closeModal(elements.profileModal);
+    showToast('Perfil atualizado. Ele aparecerá assim na próxima entrada no grupo.');
+  } catch (error) { elements.profileError.textContent = error.message || 'Não foi possível salvar seu perfil.'; }
+  finally { elements.profileForm.querySelector('button[type="submit"]').disabled = false; }
+}
+
+async function testLoginConnection() {
+  const button = document.querySelector('#login-connection-test');
+  const result = document.querySelector('#login-connection-result');
+  if (!navigator.onLine) { result.textContent = 'Você está sem Internet. Reconecte e tente novamente.'; return; }
+  button.disabled = true;
+  result.textContent = 'Testando sua conexão…';
+  const started = performance.now();
+  try {
+    await fetch('https://securetoken.googleapis.com/', { mode: 'no-cors', cache: 'no-store' });
+    const latency = Math.round(performance.now() - started);
+    result.textContent = latency < 180 ? `Sua Internet está respondendo bem · ${latency} ms`
+      : latency < 450 ? `Sua Internet está funcionando, mas oscila um pouco · ${latency} ms`
+        : `Sua Internet está lenta agora · ${latency} ms`;
+  } catch {
+    result.textContent = 'Não conseguimos alcançar o serviço. Verifique firewall, DNS ou VPN.';
+  } finally { button.disabled = false; }
+}
+
 function openGroupDialog() {
   elements.groupError.textContent = '';
-  elements.joinServerHint.textContent = state.internet ? 'Use um convite Internet deste projeto Firebase.' : state.serverUrl
+  elements.joinServerHint.textContent = state.internet ? 'Cole o convite que você recebeu de um amigo.' : state.serverUrl
     ? `Este convite será procurado no servidor ${serverIpForDisplay(state.serverUrl)}.`
     : '';
   openModal(elements.groupModal);
@@ -2369,7 +2465,7 @@ elements.registerTab.addEventListener('click', () => setAuthMode('register'));
 elements.joinModeButton.addEventListener('click', () => showAuthCredentials('join'));
 document.querySelector('#internet-mode-button').addEventListener('click', () => {
   if (!window.DiscordiaFirebase?.configured) {
-    elements.connectionError.textContent = 'Firebase ainda não configurado. Siga docs/FIREBASE.md e preencha client/firebase-config.js.';
+    elements.connectionError.textContent = 'O serviço online não está disponível nesta instalação. Atualize o aplicativo e tente novamente.';
     return;
   }
   showAuthCredentials('internet');
@@ -2409,7 +2505,7 @@ elements.editGroupForm.addEventListener('submit', editGroup);
 elements.deleteGroupButton.addEventListener('click', deleteGroup);
 elements.quickDeleteGroupButton.addEventListener('click', deleteGroup);
 elements.connectionStatus.addEventListener('click', () => {
-  if (state.internet) return showToast(`Conectado ao projeto Firebase ${window.DiscordiaFirebase?.projectId || ''}. Sinalização online; vídeo e áudio seguem direto por WebRTC.`);
+  if (state.internet) return showToast('Tudo certo: sua conta está online e pronta para entrar nos grupos.');
   if (state.isHost) return copyHostIp();
   showToast(`Conectado a ${serverIpForDisplay(state.serverUrl)} pela rede Radmin.`);
 });
@@ -2432,6 +2528,9 @@ elements.layoutSize.addEventListener('change', () => {
   renderStreamGrid();
 });
 elements.settingsButton.addEventListener('click', () => openModal(elements.settingsModal));
+elements.profileSettingsButton.addEventListener('click', openProfileSettings);
+elements.profileForm.addEventListener('submit', saveProfile);
+document.querySelector('#login-connection-test').addEventListener('click', testLoginConnection);
 elements.diagnosticsButton.addEventListener('click', openDiagnostics);
 document.querySelector('#preflight-button').addEventListener('click', openDiagnostics);
 elements.runDiagnosticsButton.addEventListener('click', runDiagnostics);
@@ -2485,6 +2584,10 @@ window.addEventListener('offline', () => {
 });
 window.addEventListener('blur', () => { if (state.controllingId) stopRemoteControl(); });
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    const theater = document.querySelector('.stream-tile.theater-fullscreen');
+    if (theater) { theater.classList.remove('theater-fullscreen'); return; }
+  }
   if (event.key === 'Escape' && state.controllingId) {
     event.preventDefault();
     stopRemoteControl();
@@ -2525,6 +2628,7 @@ setInterval(() => {
 setInterval(refreshStreamStats, 2_000);
 
 async function boot() {
+  localStorage.setItem('discordia-last-mode', 'internet');
   setTextScale(localStorage.getItem('discordia-text-scale'));
   loadTheme();
   setLoginBrightness(localStorage.getItem('discordia-login-brightness') || 48, false);
@@ -2550,12 +2654,14 @@ async function boot() {
   }
   const minimumSplash = wait(1_650);
   setupUpdaterUi();
-  if (!state.pendingInvite && localStorage.getItem('discordia-last-mode') !== 'internet' && localStorage.getItem('discordia-host-mode') === 'true') await hostOnThisComputer({ automatic: true });
-  await Promise.allSettled([restoreSession(), detectRadmin(), minimumSplash]);
+  await Promise.allSettled([restoreSession(), minimumSplash]);
   elements.splashView.classList.add('splash-exit');
   await wait(360);
   elements.splashView.classList.add('hidden');
-  if (!state.user) elements.authView.classList.remove('hidden');
+  if (!state.user) {
+    showAuthCredentials('internet');
+    elements.authView.classList.remove('hidden');
+  }
 }
 
 boot();
