@@ -107,6 +107,11 @@ const elements = {
   baseValue: document.querySelector('#base-value'),
   grainIntensity: document.querySelector('#grain-intensity'),
   grainValue: document.querySelector('#grain-value'),
+  loginBrightness: document.querySelector('#login-brightness'),
+  loginBrightnessValue: document.querySelector('#login-brightness-value'),
+  loginGrainIntensity: document.querySelector('#login-grain-intensity'),
+  loginGrainValue: document.querySelector('#login-grain-value'),
+  loginTextScale: document.querySelector('#login-text-scale'),
   desktopNotifications: document.querySelector('#desktop-notifications'),
   resetThemeButton: document.querySelector('#reset-theme-button'),
   diagnosticsModal: document.querySelector('#diagnostics-modal'),
@@ -176,7 +181,7 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.5.1' }
+  updateStatus: { state: 'idle', currentVersion: '0.5.2' }
 };
 
 function showAuthCredentials(mode) {
@@ -243,6 +248,7 @@ function setTextScale(value) {
   document.documentElement.style.setProperty('--ui-scale', String(scale / 100));
   document.querySelector('#text-scale').value = String(scale);
   document.querySelector('#text-scale-value').textContent = scale + '%';
+  if (elements.loginTextScale) elements.loginTextScale.value = String(scale / 100);
   localStorage.setItem('discordia-text-scale', String(scale));
 }
 
@@ -2278,7 +2284,19 @@ function applyTheme(theme, persist = true) {
   elements.accentValue.textContent = next.accent.toUpperCase();
   elements.baseValue.textContent = next.base.toUpperCase();
   elements.grainValue.textContent = `${next.grain}%`;
+  if (elements.loginGrainIntensity) {
+    elements.loginGrainIntensity.value = String(next.grain);
+    elements.loginGrainValue.textContent = `${next.grain}%`;
+  }
   if (persist) localStorage.setItem('discordia-theme', JSON.stringify(next));
+}
+
+function setLoginBrightness(value, persist = true) {
+  const brightness = Math.max(0, Math.min(100, Number(value) || 0));
+  document.documentElement.style.setProperty('--login-brightness', String(brightness));
+  if (elements.loginBrightness) elements.loginBrightness.value = String(brightness);
+  if (elements.loginBrightnessValue) elements.loginBrightnessValue.textContent = `${Math.round(brightness)}%`;
+  if (persist) localStorage.setItem('discordia-login-brightness', String(brightness));
 }
 
 function loadTheme() {
@@ -2389,6 +2407,12 @@ elements.accentColor.addEventListener('input', readThemeControls);
 elements.baseColor.addEventListener('input', readThemeControls);
 elements.grainIntensity.addEventListener('input', readThemeControls);
 document.querySelector('#text-scale').addEventListener('input', (event) => setTextScale(event.target.value));
+elements.loginBrightness?.addEventListener('input', (event) => setLoginBrightness(event.target.value));
+elements.loginGrainIntensity?.addEventListener('input', (event) => {
+  elements.grainIntensity.value = event.target.value;
+  readThemeControls();
+});
+elements.loginTextScale?.addEventListener('input', (event) => setTextScale(Number(event.target.value) * 100));
 elements.desktopNotifications.addEventListener('change', updateNotificationPreference);
 elements.resetThemeButton.addEventListener('click', () => applyTheme(DEFAULT_THEME));
 
@@ -2469,6 +2493,7 @@ setInterval(refreshStreamStats, 2_000);
 async function boot() {
   setTextScale(localStorage.getItem('discordia-text-scale'));
   loadTheme();
+  setLoginBrightness(localStorage.getItem('discordia-login-brightness') || 48, false);
   setCompactSidebar(localStorage.getItem('discordia-compact-sidebar') === 'true', false);
   selectQuality('auto');
   try {

@@ -12,13 +12,13 @@ Envie aos seus amigos somente este link:
 https://github.com/Ruthraas/Discordia/releases/latest
 ```
 
-Na página, a pessoa baixa o instalador `Screen-Share-Setup-0.5.1.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos.
+Na página, a pessoa baixa o instalador `Screen-Share-Setup-0.5.2.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos.
 
-A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.1` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**.
+A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.2` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**.
 
-## Novidades da versão 0.5.1
+## Novidades da versão 0.5.2
 
-Esta release inclui o modo Internet com Firebase e as correções de reconexão, nitidez, sessão persistente e tipografia legível. [Leia as notas da versão](docs/releases/0.5.1.md).
+Esta release refina a marca Screen Share, moderniza a tela de login e deixa a atmosfera (clareza, granulação e tipografia) ajustável antes da autenticação. O modo Internet com Firebase continua disponível. [Leia as notas da versão](docs/releases/0.5.2.md).
 
 - convite inteligente `discordia://` com IP Radmin e grupo em um único link, QR Code e entrada automática depois do login;
 - histórico de servidores com favoritos;
@@ -33,7 +33,7 @@ Esta release inclui o modo Internet com Firebase e as correções de reconexão,
 - notificações de novas transmissões e atalhos globais;
 - atualização do Electron e auditoria das dependências sem vulnerabilidades conhecidas.
 
-Atualize anfitrião e convidados. [Leia as notas da versão e os limites](docs/releases/0.5.1.md).
+Atualize anfitrião e convidados. [Leia as notas da versão e os limites](docs/releases/0.5.2.md).
 
 O teste HTTP mede respostas ao anfitrião e não determina sozinho a capacidade para 1080p60. O controle remoto é experimental, depende das permissões do Windows e fica limitado a telas inteiras; use Ctrl+Shift+X no anfitrião para revogar imediatamente. A gravação exige autorização e salva em WebM diretamente no disco. Desenhos desaparecem em 15 segundos; o apontador desaparece ao ficar parado.
 
@@ -94,7 +94,7 @@ Antes de abrir o Discordia, clique com o botão direito no computador anfitrião
 
 ### 2. Iniciar o servidor no computador anfitrião
 
-1. Instale e abra o `Screen-Share-Setup-0.5.1.exe`.
+1. Instale e abra o `Screen-Share-Setup-0.5.2.exe`.
 2. Na tela inicial, escolha **Hospedar neste PC**.
 3. O Discordia localizará o adaptador Radmin e mostrará algo como `Servidor ativo em 26.123.45.67:3210`.
 4. Se o Firewall do Windows perguntar, permita o Discordia na rede usada pelo Radmin. Não é necessário desligar o firewall.
@@ -111,7 +111,7 @@ Na primeira vez, o anfitrião precisa clicar em **Hospedar neste PC**. O Discord
 
 ### 4. Conectar o computador do amigo
 
-1. Instale e abra o mesmo `Screen-Share-Setup-0.5.1.exe`.
+1. Instale e abra o mesmo `Screen-Share-Setup-0.5.2.exe`.
 2. Escolha **Entrar em um servidor**.
 3. No campo **IP do anfitrião no Radmin**, digite o IP `26.x.x.x` recebido.
 4. Clique em **Criar conta** e escolha o próprio nome de usuário e senha.
@@ -143,7 +143,7 @@ Para publicar uma versão futura:
 4. O workflow envia os três arquivos exigidos pelo atualizador: o `.exe`, o `.blockmap` e o `latest.yml`.
 5. Quem já tem o Discordia instalado recebe a nova versão dentro do próprio aplicativo.
 
-Exemplo para passar de `0.5.0` para `0.5.1`:
+Exemplo para passar de `0.5.1` para `0.5.2`:
 
 ```powershell
 npm.cmd version patch

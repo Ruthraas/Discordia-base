@@ -23,10 +23,20 @@ const iconMarkup = `<!doctype html>
         radial-gradient(circle at 32% 20%, rgba(255,255,255,.07), transparent 28%),
         linear-gradient(145deg, #252528 0%, #151517 52%, #0c0c0e 100%);
       box-shadow: inset 0 -24px 50px rgba(0, 0, 0, .3);
-      font: 900 285px/1 "Segoe UI", sans-serif;
-      letter-spacing: -24px;
-      text-indent: -20px;
     }
+    .icon::before {
+      content: '';
+      position: absolute;
+      left: 108px;
+      top: 122px;
+      width: 224px;
+      height: 156px;
+      border: 16px solid #e6e6e1;
+      border-radius: 42px;
+      transform: skewY(-10deg);
+      box-shadow: 32px 34px 0 -16px #151517, 32px 34px 0 0 #9ec9ac;
+    }
+    .icon::before { clip-path: polygon(0 0, 100% 0, 100% 42%, 61% 42%, 61% 100%, 0 100%); }
     .icon::after {
       content: '';
       position: absolute;
@@ -41,7 +51,7 @@ const iconMarkup = `<!doctype html>
     }
   </style>
 </head>
-<body><div class="icon">D</div></body>
+<body><div class="icon" aria-label="Screen Share"></div></body>
 </html>`;
 
 app.whenReady().then(async () => {

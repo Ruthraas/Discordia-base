@@ -12,3 +12,13 @@ configuração de tema do aplicativo, seja feita logo na parte antes de logar!
 /-> Quero que você melhore a parte de vizualizar o aplicativo! por exemplo! Quero tipografias maiores... quero headers mais simples porem
 bonitas e faceis quero sidebars simples e bonitas quero icones flutuando quero costumização de perfil foto bio e etc...
 /-> Quero melhoria dos bottões
+/-> colocar uma aba de costumizar perfil
+
+
+3 # - TELA DE TESTE DE CONEXÃO - #/
+/-> quero que você melhore ta clicando ta clicando e não vai!
+/-> Tire a questão do radmin nao vamos mais usar isso! vai ser só internet do local!
+/-> melhore a questão da conexão com a tela: pois assistir ta dando esses erros:
+Failed to execute 'setRemoteDescription' on 'RTCPeerConnection': Failed to set remote offer sdp: The order of m-lines in subsequent offer doesn't match order from previous offer/answer.
+
+/-> conectividade testa sua internet antes de tudo!
