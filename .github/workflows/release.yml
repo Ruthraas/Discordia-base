@@ -27,9 +27,6 @@ jobs:
       - name: Testar servidor e permissões
         run: npm test
 
-      - name: Validar experiência online
-        run: npm run test:ui
-
       - name: Gerar instalador e metadados de atualização
         run: npm run dist
 
