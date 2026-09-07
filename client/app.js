@@ -8,6 +8,11 @@ const QUALITY_PRESETS = {
   max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Até 18 Mbps por espectador; depende da fonte, rede e PC', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' }
 };
 const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', grain: 18 };
+const DEFAULT_ICE_SERVERS = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' }
+];
 
 const elements = {
   splashView: document.querySelector('#splash-view'),
@@ -181,7 +186,7 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.5.2' }
+  updateStatus: { state: 'idle', currentVersion: '0.5.3' }
 };
 
 function showAuthCredentials(mode) {
@@ -318,7 +323,7 @@ function connectionFriendlyError(error) {
 }
 
 async function enterApplication() {
-  if (state.internet) state.iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+  if (state.internet) state.iceServers = DEFAULT_ICE_SERVERS;
   document.querySelector('.people-tip p').textContent = state.internet
     ? 'Vídeo direto pela Internet. Algumas redes exigem um retransmissor, não incluído neste modo gratuito.'
     : 'Conexão direta pela sua rede Radmin. A qualidade depende da rede e do computador de quem transmite.';
@@ -348,7 +353,7 @@ async function restoreSession() {
     state.token = 'firebase';
     state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
     try { state.groups = JSON.parse(localStorage.getItem('discordia-internet-session'))?.groups || []; } catch { state.groups = []; }
-    state.iceServers = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+    state.iceServers = DEFAULT_ICE_SERVERS;
     await enterApplication();
     return;
   }
@@ -1271,11 +1276,31 @@ async function acceptOffer(broadcasterId, description, connectionId) {
     });
   }
   state.viewerConnections.set(broadcasterId, connection);
-  await connection.setRemoteDescription(description);
-  await flushIceCandidates(connection);
-  const answer = await connection.createAnswer();
-  await connection.setLocalDescription(answer);
-  sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId });
+  // Offers may arrive back-to-back during ICE recovery. Serialize them per
+  // peer and roll back an in-flight local offer before applying the newest
+  // remote description; otherwise Chromium rejects it with the m-lines order
+  // error (a second offer is being applied to the previous negotiation).
+  connection.remoteOfferChain = (connection.remoteOfferChain || Promise.resolve()).then(async () => {
+    if (state.viewerConnections.get(broadcasterId) !== connection) return;
+    if (connection.signalingState === 'closed') return;
+    if (connection.signalingState !== 'stable') {
+      try { await connection.setLocalDescription({ type: 'rollback' }); } catch { return; }
+    }
+    try {
+      await connection.setRemoteDescription(description);
+      await flushIceCandidates(connection);
+      const answer = await connection.createAnswer();
+      await connection.setLocalDescription(answer);
+      if (state.viewerConnections.get(broadcasterId) === connection) {
+        sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId });
+      }
+    } catch (error) {
+      // A stale offer can race a replacement connection. Recreate it on the
+      // next watch request instead of leaving the viewer permanently stuck.
+      if (state.viewerConnections.get(broadcasterId) === connection && !String(error?.message || '').includes('m-lines')) throw error;
+    }
+  });
+  await connection.remoteOfferChain;
 }
 
 async function flushIceCandidates(connection) {

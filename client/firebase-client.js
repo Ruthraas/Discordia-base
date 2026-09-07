@@ -65,7 +65,16 @@ async function request(path, options = {}) {
   await initialize();
   const me = uid(), method = options.method || 'GET';
   const body = options.body ? JSON.parse(options.body) : {};
-  if (path === '/api/session') return { user: user(), token: 'firebase', groups: await groups(), iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] };
+  if (path === '/api/session') return {
+    user: user(),
+    token: 'firebase',
+    groups: await groups(),
+    iceServers: [
+      { urls: 'stun:stun.cloudflare.com:3478' },
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' }
+    ]
+  };
   if (path === '/api/groups' && method === 'GET') return { groups: await groups() };
   if (path === '/api/groups' && method === 'POST') {
     const name = String(body.name || '').trim();

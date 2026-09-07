@@ -2,17 +2,22 @@
 /-> Quero criar uma tela de login unica! algo que pegue no coração de quem vai logar no aplicativo, quero uma tela de login padrão e
 minimalista! Quero algo com bordas finas com botões redondos bons tranquilos com cores tranquilas! Antes de entrar no app quero que a
 configuração de tema do aplicativo, seja feita logo na parte antes de logar!
-/-> A parte de configurar o tema: tem que ser parecido com o configuração de tema do zen-browser sabe? onde escolhemos:
-   | - granulação
-   | - uma dot e um espaço para mecher essa dot para controlar opacidade escuro claro...
-   | - uma parte de tipografias.
-/-> Quero que você pense em usuario!
+/-> a parte de configuração do tema tem que ser dentro do aplicativo!
+
+1.1 # - TELA DE LOADING - # /
+/-> quero que você pense no loading... deixe um outro icone tanto no aplicativo em si e tanto na hora de inicializar o aplicativo! tem que ser algo bom! como agora o nome do aplicativo é Screen Share
+
 
 2 # - TELA DO APLICATIVO - # /
 /-> Quero que você melhore a parte de vizualizar o aplicativo! por exemplo! Quero tipografias maiores... quero headers mais simples porem
 bonitas e faceis quero sidebars simples e bonitas quero icones flutuando quero costumização de perfil foto bio e etc...
 /-> Quero melhoria dos bottões
 /-> colocar uma aba de costumizar perfil
+/-> A parte de configurar o tema: tem que ser parecido com o configuração de tema do zen-browser sabe? onde escolhemos:
+   | - granulação
+   | - uma dot e um espaço para mecher essa dot para controlar opacidade escuro claro...
+   | - uma parte de tipografias.
+/-> Quero que você pense em usuario!
 
 
 3 # - TELA DE TESTE DE CONEXÃO - #/
@@ -20,5 +25,6 @@ bonitas e faceis quero sidebars simples e bonitas quero icones flutuando quero c
 /-> Tire a questão do radmin nao vamos mais usar isso! vai ser só internet do local!
 /-> melhore a questão da conexão com a tela: pois assistir ta dando esses erros:
 Failed to execute 'setRemoteDescription' on 'RTCPeerConnection': Failed to set remote offer sdp: The order of m-lines in subsequent offer doesn't match order from previous offer/answer.
-
 /-> conectividade testa sua internet antes de tudo!
+/-> A parte de conectividade com o servidor é que ele ta no usa do firebase... não achei mais nenhuma outra coisa que melhorasse ou deixasse no brasil por isso deve estar tao atrasado!
+

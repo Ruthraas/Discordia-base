@@ -1,6 +1,6 @@
 {
   "name": "screen-share",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "description": "Grupos privados para compartilhar janelas e telas com amigos.",
   "main": "electron/main.js",
   "author": "Discordia",
