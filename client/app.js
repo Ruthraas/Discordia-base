@@ -186,7 +186,7 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.5.3' }
+  updateStatus: { state: 'idle', currentVersion: '0.5.4' }
 };
 
 function showAuthCredentials(mode) {
@@ -2403,7 +2403,11 @@ elements.renewInviteButton.addEventListener('click', renewInvite);
 elements.showInviteQrButton.addEventListener('click', showInviteQr);
 elements.editGroupForm.addEventListener('submit', editGroup);
 elements.deleteGroupButton.addEventListener('click', deleteGroup);
-elements.connectionStatus.addEventListener('click', () => state.isHost ? copyHostIp() : showToast(`Conectado a ${serverIpForDisplay(state.serverUrl)} pela rede Radmin.`));
+elements.connectionStatus.addEventListener('click', () => {
+  if (state.internet) return showToast(`Conectado ao projeto Firebase ${window.DiscordiaFirebase?.projectId || ''}. Sinalização online; vídeo e áudio seguem direto por WebRTC.`);
+  if (state.isHost) return copyHostIp();
+  showToast(`Conectado a ${serverIpForDisplay(state.serverUrl)} pela rede Radmin.`);
+});
 for (const button of elements.updateButtons) button.addEventListener('click', handleUpdateAction);
 elements.shareButton.addEventListener('click', () => state.localStream ? stopSharing() : openCapturePicker());
 document.querySelector('#revoke-collaboration').addEventListener('click', revokeCollaboration);

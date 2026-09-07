@@ -163,7 +163,11 @@ class InternetSocket extends EventTarget {
     this.me = uid();
     this.listeners.push(onValue(at('.info/connected'), async (snapshot) => {
       if (this.readyState === 3) return;
-      if (!snapshot.val()) { if (this.readyState === 1) this.close(); return; }
+      // Firebase briefly reports false while the browser changes network,
+      // wakes from sleep, or renews the auth socket. Do not tear down the
+      // signaling adapter here: closing it made the UI loop forever in
+      // "reconnecting" even though RTDB recovered moments later.
+      if (!snapshot.val()) return;
       this.readyState = 1;
       this.dispatchEvent(new Event('open'));
     }));

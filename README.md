@@ -12,13 +12,13 @@ Envie aos seus amigos somente este link:
 https://github.com/Ruthraas/Discordia/releases/latest
 ```
 
-Na página, a pessoa baixa o instalador `Screen-Share-Setup-0.5.3.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos.
+Na página, a pessoa baixa o instalador `Screen-Share-Setup-0.5.4.exe`. Ela não precisa receber a pasta do projeto, criar `.env`, instalar Node.js nem executar comandos.
 
-A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.3` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**.
+A versão `0.3.0` introduziu a atualização automática. Quem já a possui receberá a `0.5.4` dentro do próprio aplicativo, com progresso do download e a opção **Reiniciar e instalar**.
 
-## Novidades da versão 0.5.3
+## Novidades da versão 0.5.4
 
-Esta release corrige a renegociação WebRTC, melhora a descoberta de rota com STUN gratuito e mantém a entrada Zen com tema ajustável. [Leia as notas da versão](docs/releases/0.5.3.md).
+Esta release estabiliza o socket Firebase durante oscilações de rede e corrige o indicador de conexão. [Leia as notas da versão](docs/releases/0.5.4.md).
 
 - convite inteligente `discordia://` com IP Radmin e grupo em um único link, QR Code e entrada automática depois do login;
 - histórico de servidores com favoritos;
