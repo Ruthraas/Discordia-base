@@ -81,10 +81,13 @@ async function request(path, options = {}) {
     if (name.length < 2 || name.length > 40) throw new Error('Use um nome de grupo de 2 a 40 caracteres.');
     const id = crypto.randomUUID(), inviteCode = code();
     const group = { name, ownerId: me, inviteCode, inviteExpiresAt: 0 };
-    await write('rooms/' + id, group);
-    await write('members/' + id + '/' + me, { username: user().username, inviteCode });
-    await write('userRooms/' + me + '/' + id, true);
-    await write('invites/' + inviteCode, id);
+    const username = user().username;
+    await update(db, {
+      ['rooms/' + id]: group,
+      ['members/' + id + '/' + me]: { username, inviteCode },
+      ['userRooms/' + me + '/' + id]: true,
+      ['invites/' + inviteCode]: id
+    });
     return { group: { ...group, id, adminIds: [] } };
   }
   if (path === '/api/groups/join') {
@@ -92,9 +95,13 @@ async function request(path, options = {}) {
     if (!inviteCode) throw new Error('Código de convite inválido.');
     const id = await read('invites/' + inviteCode);
     if (!id) throw new Error('Convite inexistente ou revogado.');
-    await write('members/' + id + '/' + me, { username: user().username, inviteCode });
-    await write('userRooms/' + me + '/' + id, true);
-    return { group: { ...await read('rooms/' + id), id, adminIds: [] } };
+    const group = await read('rooms/' + id);
+    if (!group) throw new Error('Grupo não encontrado.');
+    await update(db, {
+      ['members/' + id + '/' + me]: { username: user().username, inviteCode },
+      ['userRooms/' + me + '/' + id]: true
+    });
+    return { group: { ...group, id, adminIds: [] } };
   }
   const match = path.match(/^\/api\/groups\/([^/]+)(?:\/(invite|members)(?:\/([^/]+))?)?$/);
   if (!match) throw new Error('Operação indisponível no modo Internet.');

@@ -55,6 +55,7 @@ const elements = {
   updateButtons: document.querySelectorAll('[data-update-action]'),
   copyInviteButton: document.querySelector('#copy-invite-button'),
   manageGroupButton: document.querySelector('#manage-group-button'),
+  quickDeleteGroupButton: document.querySelector('#quick-delete-group-button'),
   emptyState: document.querySelector('#empty-state'),
   roomView: document.querySelector('#room-view'),
   shareBar: document.querySelector('#share-bar'),
@@ -186,7 +187,7 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.5.4' }
+  updateStatus: { state: 'idle', currentVersion: '0.5.5' }
 };
 
 function showAuthCredentials(mode) {
@@ -511,6 +512,7 @@ function selectGroup(group) {
   elements.groupSubtitle.textContent = `CONVITE ${group.inviteCode}`;
   elements.copyInviteButton.classList.remove('hidden');
   elements.manageGroupButton.classList.toggle('hidden', !isGroupAdministrator(group));
+  elements.quickDeleteGroupButton.classList.toggle('hidden', !(group.ownerId === state.user?.id));
   elements.emptyState.classList.add('hidden');
   elements.roomView.classList.remove('hidden');
   sendSocket({ type: 'join-group', groupId: group.id });
@@ -525,6 +527,7 @@ function clearActiveGroup() {
   elements.groupSubtitle.textContent = 'ESPAÇO PRIVADO';
   elements.copyInviteButton.classList.add('hidden');
   elements.manageGroupButton.classList.add('hidden');
+  elements.quickDeleteGroupButton.classList.add('hidden');
   elements.roomView.classList.add('hidden');
   elements.emptyState.classList.remove('hidden');
   renderGroups();
@@ -753,6 +756,7 @@ function applyGroupUpdate(group) {
     elements.groupSubtitle.textContent = `CONVITE ${group.inviteCode}`;
     updateInviteUsage();
     elements.manageGroupButton.classList.toggle('hidden', !isGroupAdministrator(group));
+    elements.quickDeleteGroupButton.classList.toggle('hidden', group.ownerId !== state.user?.id);
   }
   renderGroups();
 }
@@ -2403,6 +2407,7 @@ elements.renewInviteButton.addEventListener('click', renewInvite);
 elements.showInviteQrButton.addEventListener('click', showInviteQr);
 elements.editGroupForm.addEventListener('submit', editGroup);
 elements.deleteGroupButton.addEventListener('click', deleteGroup);
+elements.quickDeleteGroupButton.addEventListener('click', deleteGroup);
 elements.connectionStatus.addEventListener('click', () => {
   if (state.internet) return showToast(`Conectado ao projeto Firebase ${window.DiscordiaFirebase?.projectId || ''}. Sinalização online; vídeo e áudio seguem direto por WebRTC.`);
   if (state.isHost) return copyHostIp();
