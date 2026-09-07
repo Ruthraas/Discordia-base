@@ -194,7 +194,7 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.6.0' }
+  updateStatus: { state: 'idle', currentVersion: '0.6.1' }
 };
 
 function showAuthCredentials(mode) {
