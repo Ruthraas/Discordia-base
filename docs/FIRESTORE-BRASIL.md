@@ -1,5 +1,9 @@
 # Firestore no Brasil — passo a passo do Screen Share
 
+> **PLANO NÃO IMPLEMENTADO.** O aplicativo hoje usa somente o Realtime Database
+> (`firebaseio.com`, EUA). Não existe código de Firestore no projeto. Este
+> documento descreve a migração futura; nada aqui está em produção.
+
 ## O que essa mudança melhora
 
 O banco atual do Screen Share usa Realtime Database com endereço `firebaseio.com`, hospedado nos Estados Unidos. Criar o Cloud Firestore em `southamerica-east1 (São Paulo)` pode deixar mais rápidas as operações de:

@@ -2,7 +2,7 @@
 
 ## Publicar regras do painel administrativo
 
-O painel de acompanhamento da versão 0.7.4 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
+O painel de acompanhamento da versão 0.7.7 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
 
 ```powershell
 npx firebase-tools login
@@ -13,7 +13,7 @@ A autenticação da CLI abre o navegador. Não coloque a senha da conta em arqui
 
 Este guia configura **contas por e-mail/senha, grupos, convites e sinalização** no Firebase. Áudio e vídeo seguem diretamente entre os computadores via WebRTC: não são gravados no banco nem enviados ao Firebase Storage.
 
-O código já oferece o botão **ENTRAR PELA INTERNET**, mas ele só funciona depois de você criar o projeto, publicar as regras e preencher a configuração abaixo. Não criei uma conta ou projeto externo em seu nome.
+A tela de entrada tem o botão **CONTINUAR**, mas ele só funciona depois de você criar o projeto, publicar as regras e preencher a configuração abaixo. Não criei uma conta ou projeto externo em seu nome.
 
 ## 1. Crie um projeto gratuito
 
@@ -83,14 +83,13 @@ npm.cmd start
 
 O comando compila automaticamente o pequeno pacote de Firebase usado pelo aplicativo.
 
-1. Clique em **ENTRAR PELA INTERNET**.
-2. Abra **CRIAR CONTA** e cadastre nome, e-mail e senha.
-3. Crie um grupo e clique em **COPIAR CONVITE**.
-4. Seu amigo usa o mesmo aplicativo configurado, cria a própria conta e cola o convite em **Entrar em um grupo**.
-5. Um convite Internet tem o formato `discordia://join?project=ID_DO_PROJETO&code=CODIGO`. O registro do protocolo no Windows é feito pelo instalador.
-6. Compartilhe uma tela e peça ao amigo para assistir. No modo Internet nenhum dos dois precisa abrir o Radmin nem hospedar o servidor local.
+1. Clique em **CONTINUAR** e abra **CRIAR CONTA**; cadastre nome, e-mail e senha.
+2. Crie um grupo e clique em **COPIAR CONVITE**.
+3. Seu amigo usa o mesmo aplicativo configurado, cria a própria conta e cola o convite em **Entrar em um grupo**.
+4. Um convite tem o formato `discordia://join?project=ID_DO_PROJETO&code=CODIGO`. O registro do protocolo no Windows é feito pelo instalador.
+5. Compartilhe uma tela e peça ao amigo para assistir.
 
-Cada pessoa deve usar sua própria conta. Grupos e contas do modo local continuam separados; **não há migração automática** dos usuários antigos para e-mails Firebase.
+Cada pessoa deve usar sua própria conta. **Não há migração automática** de usuários de versões antigas para e-mails Firebase.
 
 ## 6. Gere o instalador para os amigos
 
@@ -106,10 +105,10 @@ Para uma futura release no GitHub, a configuração pública precisa estar no c�
 
 ## 7. Limites e diferenças desta primeira versão online
 
-- **Sem retransmissor TURN pago:** usa STUN para tentar uma conexão direta. Certos roteadores, CGNAT e firewalls impedem essa conexão. Nesse caso, Firebase conectado não significa que o vídeo conseguirá passar. O modo local/Radmin permanece como alternativa. [Limitação do WebRTC](https://webrtc.org/getting-started/turn-server).
+- **Sem retransmissor TURN pago:** usa STUN para tentar uma conexão direta. Certos roteadores, CGNAT e firewalls impedem essa conexão. Nesse caso, Firebase conectado não significa que o vídeo conseguirá passar — é preciso configurar um servidor TURN. [Limitação do WebRTC](https://webrtc.org/getting-started/turn-server).
 - **Sem promessa de 1080p60:** o upload, o computador e a fonte de captura continuam limitando resolução e FPS. Cada espectador aumenta o upload de quem transmite.
-- **Administração online:** o proprietário pode editar, apagar, remover/bloquear integrantes e renovar convites com validade. Delegação de administradores e limite de usos permanecem apenas no modo local nesta etapa.
-- **Controle remoto:** desativado no modo Internet nesta primeira integração. Transmissão com áudio, multitelas, volume individual, anotações e gravação com autorização continuam usando a interface existente.
+- **Administração:** o proprietário pode editar, apagar, remover/bloquear integrantes e renovar convites com validade. Delegação de administradores e limite de usos por convite ainda não estão disponíveis.
+- **Controle remoto:** indisponível nesta versão. Transmissão com áudio, multitelas, volume individual, anotações e gravação com autorização funcionam normalmente.
 - **Sinalização não é vídeo:** o banco guarda pequenos dados de presença e conexão. Mensagens são removidas após recebimento, com limpeza adicional enquanto o emissor está aberto. Encerramentos abruptos podem deixar resíduos; monitore o uso do banco.
 - **Proteja a franquia:** distribua o aplicativo entre pessoas de confiança. Regras controlam permissões, mas não são uma defesa completa contra abuso de cadastro ou esgotamento de quota.
 
@@ -123,7 +122,7 @@ Na consulta de setembro de 2026, o Spark inclui **100 conexões simultâneas**, 
 | Operação não permitida | Ativar E-mail/senha em Authentication. |
 | Sem permissão / `PERMISSION_DENIED` | Publicar as regras no Realtime Database correto; confirmar a conta e o grupo. |
 | Convite de outro projeto | Usar o instalador do mesmo projeto Firebase que criou o grupo. |
-| Entrei na sala, mas o vídeo não conecta | A rede pode exigir TURN; teste outra rede ou use o modo local/Radmin. |
+| Entrei na sala, mas o vídeo não conecta | A rede exige TURN (CGNAT/NAT simétrico); teste outra rede ou configure um servidor TURN. |
 | Funcionou no desenvolvimento, não no instalador | Gerar novamente o instalador depois de preencher a configuração. |
 | Serviço parou no Spark | Conferir **Uso e faturamento** e a aba **Uso** do banco. Não ativar Blaze apenas para contornar o aviso. |
 
