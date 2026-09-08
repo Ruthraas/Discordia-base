@@ -66,25 +66,19 @@ async function requestGroupOverRest(path, options) {
     if (name.length < 2 || name.length > 40) throw new Error('Use um nome de grupo de 2 a 40 caracteres.');
     const id = crypto.randomUUID(), inviteCode = code();
     const group = { name, ownerId: me, inviteCode, inviteExpiresAt: 0 };
-    await restUpdate({
-      ['rooms/' + id]: group,
-      ['members/' + id + '/' + me]: { username: user().username, inviteCode },
-      ['userRooms/' + me + '/' + id]: true,
-      ['invites/' + inviteCode]: id
-    });
+    await restUpdate({ ['rooms/' + id]: group });
+    await restUpdate({ ['members/' + id + '/' + me]: { username: user().username, inviteCode } });
+    await restUpdate({ ['userRooms/' + me + '/' + id]: true });
+    await restUpdate({ ['invites/' + inviteCode]: id });
     return { group: { ...group, id, adminIds: [] } };
   }
   const inviteCode = window.DiscordiaAdvanced.normalizeInviteCode(body.inviteCode);
   if (!inviteCode) throw new Error('Código de convite inválido.');
   const id = await restRead('invites/' + inviteCode);
   if (!id) throw new Error('Convite inexistente ou revogado.');
-  const [group] = await Promise.all([
-    restRead('rooms/' + id),
-    restUpdate({
-      ['members/' + id + '/' + me]: { username: user().username, inviteCode },
-      ['userRooms/' + me + '/' + id]: true
-    })
-  ]);
+  const group = await restRead('rooms/' + id);
+  await restUpdate({ ['members/' + id + '/' + me]: { username: user().username, inviteCode } });
+  await restUpdate({ ['userRooms/' + me + '/' + id]: true });
   if (!group) throw new Error('Grupo não encontrado.');
   return { group: { ...group, id, adminIds: [] } };
 }
@@ -190,7 +184,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.4',
+      version: '0.7.5',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
