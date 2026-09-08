@@ -34,10 +34,10 @@ async function restDatabase(path, options = {}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8_000);
   try {
-    const response = await fetch(`${databaseRestUrl()}/${segments}.json`, {
+    const response = await fetch(`${databaseRestUrl()}/${segments}.json?auth=${encodeURIComponent(token)}`, {
       ...options,
       signal: controller.signal,
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
+      headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
     });
     const data = await response.json().catch(() => null);
     if (!response.ok) {
@@ -190,7 +190,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.3',
+      version: '0.7.4',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
