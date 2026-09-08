@@ -63,6 +63,7 @@ const elements = {
   copyInviteButton: document.querySelector('#copy-invite-button'),
   manageGroupButton: document.querySelector('#manage-group-button'),
   quickDeleteGroupButton: document.querySelector('#quick-delete-group-button'),
+  leaveGroupButton: document.querySelector('#leave-group-button'),
   emptyState: document.querySelector('#empty-state'),
   roomView: document.querySelector('#room-view'),
   shareBar: document.querySelector('#share-bar'),
@@ -214,7 +215,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.7.6' }
+  updateStatus: { state: 'idle', currentVersion: '0.7.7' }
 };
 
 function showAuthCredentials(mode) {
@@ -540,6 +541,7 @@ function selectGroup(group) {
   elements.copyInviteButton.classList.remove('hidden');
   elements.manageGroupButton.classList.toggle('hidden', !isGroupAdministrator(group));
   elements.quickDeleteGroupButton.classList.toggle('hidden', !(group.ownerId === state.user?.id));
+  elements.leaveGroupButton.classList.toggle('hidden', group.ownerId === state.user?.id);
   elements.emptyState.classList.add('hidden');
   elements.roomView.classList.remove('hidden');
   sendSocket({ type: 'join-group', groupId: group.id });
@@ -555,6 +557,7 @@ function clearActiveGroup() {
   elements.copyInviteButton.classList.add('hidden');
   elements.manageGroupButton.classList.add('hidden');
   elements.quickDeleteGroupButton.classList.add('hidden');
+  elements.leaveGroupButton.classList.add('hidden');
   elements.roomView.classList.add('hidden');
   elements.emptyState.classList.remove('hidden');
   renderGroups();
@@ -790,6 +793,18 @@ async function deleteGroup() {
   }
 }
 
+async function leaveGroup() {
+  if (!state.activeGroup || state.activeGroup.ownerId === state.user?.id) return;
+  const group = state.activeGroup;
+  if (!window.confirm(`Sair de “${group.name}”? Você poderá entrar novamente com um novo convite.`)) return;
+  try {
+    await api(`/api/groups/${group.id}/leave`, { method: 'POST' });
+    state.groups = state.groups.filter((item) => item.id !== group.id);
+    clearActiveGroup();
+    showToast('Você saiu do grupo.');
+  } catch (error) { showToast(error.message); }
+}
+
 function applyGroupUpdate(group) {
   const index = state.groups.findIndex((item) => item.id === group.id);
   if (index >= 0) state.groups[index] = group;
@@ -800,6 +815,7 @@ function applyGroupUpdate(group) {
     updateInviteUsage();
     elements.manageGroupButton.classList.toggle('hidden', !isGroupAdministrator(group));
     elements.quickDeleteGroupButton.classList.toggle('hidden', group.ownerId !== state.user?.id);
+    elements.leaveGroupButton.classList.toggle('hidden', group.ownerId === state.user?.id);
   }
   renderGroups();
 }
@@ -2712,6 +2728,7 @@ elements.showInviteQrButton.addEventListener('click', showInviteQr);
 elements.editGroupForm.addEventListener('submit', editGroup);
 elements.deleteGroupButton.addEventListener('click', deleteGroup);
 elements.quickDeleteGroupButton.addEventListener('click', deleteGroup);
+elements.leaveGroupButton.addEventListener('click', leaveGroup);
 elements.connectionStatus.addEventListener('click', () => {
   if (state.internet) return showToast('Tudo certo: sua conta está online e pronta para entrar nos grupos.');
   if (state.isHost) return copyHostIp();

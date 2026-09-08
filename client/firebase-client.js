@@ -185,7 +185,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.6',
+      version: '0.7.7',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
@@ -229,9 +229,13 @@ async function request(path, options = {}) {
     ]
   };
   if (path === '/api/groups' && method === 'GET') return { groups: await groups() };
-  const match = path.match(/^\/api\/groups\/([^/]+)(?:\/(invite|members)(?:\/([^/]+))?)?$/);
+  const match = path.match(/^\/api\/groups\/([^/]+)(?:\/(invite|members|leave)(?:\/([^/]+))?)?$/);
   if (!match) throw new Error('Operação indisponível no modo Internet.');
   const [, id, action, target] = match;
+  if (path.endsWith('/leave') && method === 'POST') {
+    await restUpdate({ ['members/' + id + '/' + me]: null, ['userRooms/' + me + '/' + id]: null, ['presence/' + id + '/' + me]: null });
+    return { ok: true };
+  }
   const group = await read('rooms/' + id);
   if (!group) throw new Error('Grupo não encontrado.');
   if (group.ownerId !== me) throw new Error('Somente o proprietário administra grupos no modo Internet.');
