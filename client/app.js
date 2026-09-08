@@ -420,6 +420,10 @@ function synchronizeSession() {
       if (state.activeGroup) {
         const group = state.groups.find((item) => item.id === state.activeGroup.id);
         if (group) applyGroupUpdate(group);
+        // A transient PERMISSION_DENIED (expired token / rules race on reconnect)
+        // makes groups() drop a room we are really in. Keep it open; a genuine
+        // deletion still arrives as a 'group-deleted' message from the room listener.
+        else if (state.internet) state.groups = [...state.groups, state.activeGroup];
         else clearActiveGroup();
       } else if (state.groups.length === 1) selectGroup(state.groups[0]);
       renderGroups();
@@ -1516,9 +1520,13 @@ function renderStreamGrid() {
       tile = document.createElement('article');
       elements.streamGrid.append(tile);
     }
-    tile.className = `stream-tile${connection?.remoteStream ? '' : ' connecting'}`;
+    // Toggle only the classes this render owns — never reset className, or an
+    // active `theater-fullscreen` (the fallback for the local preview) is wiped.
+    tile.classList.add('stream-tile');
+    tile.classList.toggle('connecting', !connection?.remoteStream);
     tile.dataset.participantId = participantId;
-    tile.classList.toggle('hidden', !visibleIds.includes(participantId));
+    const inTheater = tile.classList.contains('theater-fullscreen');
+    tile.classList.toggle('hidden', !inTheater && !visibleIds.includes(participantId));
     tile.style.order = String(Math.max(0, visibleIds.indexOf(participantId)));
     for (const old of tile.querySelectorAll('.stream-toolbar, .stream-label, .recording-badge')) old.remove();
     if (connection?.remoteStream) {
@@ -1587,7 +1595,8 @@ function makeStreamTool(symbol, title, onClick, active = false) {
 
 async function toggleStreamFullscreen(tile) {
   if (!tile?.isConnected) return;
-  if (document.fullscreenElement === tile) {
+  const video = tile.querySelector('video');
+  if (document.fullscreenElement && (document.fullscreenElement === tile || tile.contains(document.fullscreenElement))) {
     await document.exitFullscreen().catch(() => {});
     return;
   }
@@ -1595,11 +1604,17 @@ async function toggleStreamFullscreen(tile) {
     tile.classList.remove('theater-fullscreen');
     return;
   }
+  // Some Windows/Electron builds refuse an element-fullscreen request for the
+  // local preview tile but accept the <video> element itself. Remote tiles keep
+  // article fullscreen so the annotation layer stays visible. A single request
+  // keeps the user-gesture (transient activation) valid; the CSS theater mode is
+  // the last resort and now survives re-renders.
+  const own = tile.dataset.participantId === state.user?.id;
+  const target = (own && video) ? video : tile;
   try {
-    await tile.requestFullscreen({ navigationUI: 'hide' });
-  } catch {
-    // Some Windows/Electron combinations refuse element fullscreen. The
-    // theater fallback occupies the whole app and remains escapable.
+    await target.requestFullscreen({ navigationUI: 'hide' });
+  } catch (error) {
+    recordClientError(error, 'tela cheia');
     tile.classList.add('theater-fullscreen');
     tile.focus({ preventScroll: true });
   }

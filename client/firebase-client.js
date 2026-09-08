@@ -8,6 +8,8 @@ let auth, db, stopConnectionMonitor;
 let databaseConnected = false;
 const connectionListeners = new Set();
 const connectionWaiters = new Set();
+// Inlined by scripts/build-firebase.js (esbuild --define) from package.json.
+const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0-dev';
 const ADMIN_EMAIL = 'ruhtraaas@gmail.com';
 const usage = { reads: 0, writes: 0, signals: 0, errors: 0, startedAt: Date.now() };
 const config = window.DISCORDIA_FIREBASE_CONFIG || {};
@@ -185,7 +187,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.7',
+      version: APP_VERSION,
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
@@ -290,6 +292,9 @@ class InternetSocket extends EventTarget {
   instance = crypto.randomUUID();
   started = Date.now();
   queue = Promise.resolve();
+  // Sharing state is re-applied to presence after every RTDB reconnect, so a
+  // network blip does not silently drop a live transmission from the list.
+  shareState = null;
   constructor() {
     super();
     queueMicrotask(() => this.start().catch((error) => { this.emit({ type: 'error', message: friendly(error).message }); this.close(); }));
@@ -309,6 +314,10 @@ class InternetSocket extends EventTarget {
       }
       if (this.readyState === 1) return;
       this.readyState = 1;
+      // RTDB fired onDisconnect server-side during the drop: our presence node
+      // and the one-shot onDisconnect handler are both gone. Restore them now
+      // instead of waiting for a join-group that join() would treat as a no-op.
+      if (this.room) this.enterPresence().catch((error) => this.emit({ type: 'error', message: friendly(error).message }));
       this.dispatchEvent(new Event('open'));
     }));
   }
@@ -321,11 +330,41 @@ class InternetSocket extends EventTarget {
     const presencePath = this.presencePath;
     this.room = null;
     this.presencePath = null;
+    this.shareState = null;
     this.members = {}; this.presence = {}; this.known.clear();
     if (presencePath) await remove(at(presencePath)).catch(() => {});
   }
+  // Writes (or rewrites) this session's presence node and re-arms the
+  // server-side onDisconnect cleanup. Idempotent: safe to call on the initial
+  // join and again after every reconnect or share toggle.
+  async enterPresence() {
+    const id = this.room;
+    const presencePath = this.presencePath;
+    if (!id || !presencePath || this.readyState !== 1) return;
+    await onDisconnect(at(presencePath)).remove();
+    const profile = localProfile();
+    const basicPresence = {
+      username: user().username,
+      sharing: false,
+      started: this.started,
+      ...(this.shareState || {})
+    };
+    if (this.room !== id) return;
+    try {
+      await write(presencePath, {
+        ...basicPresence,
+        bio: String(profile.bio || '').slice(0, 80),
+        profileColor: String(profile.color || '').slice(0, 9),
+        profilePhoto: String(profile.photo || '').slice(0, 80000)
+      });
+    } catch (error) {
+      // Keep group entry working while an installation still uses the rules
+      // from releases prior to profile customization.
+      await write(presencePath, basicPresence);
+    }
+  }
   async join(id) {
-    if (this.room === id) return;
+    if (this.room === id) return this.enterPresence();
     await this.leave();
     const meta = await read('rooms/' + id);
     if (!meta) throw new Error('Este grupo foi apagado.');
@@ -337,25 +376,7 @@ class InternetSocket extends EventTarget {
       this.leave();
     };
     this.presencePath = 'presence/' + id + '/' + this.me + '/' + this.instance;
-    await onDisconnect(at(this.presencePath)).remove();
-    const profile = localProfile();
-    const basicPresence = {
-      username: user().username,
-      sharing: false,
-      started: this.started
-    };
-    try {
-      await write(this.presencePath, {
-        ...basicPresence,
-        bio: String(profile.bio || '').slice(0, 80),
-        profileColor: String(profile.color || '').slice(0, 9),
-        profilePhoto: String(profile.photo || '').slice(0, 80000)
-      });
-    } catch (error) {
-      // Keep group entry working while an installation still uses the rules
-      // from releases prior to profile customization.
-      await write(this.presencePath, basicPresence);
-    }
+    await this.enterPresence();
     if (this.readyState !== 1 || this.room !== id) return;
     this.roomListeners.push(onValue(at('rooms/' + id), (snapshot) => {
       if (!snapshot.exists()) { this.emit({ type: 'group-deleted', groupId: id }); this.leave(); }
@@ -377,19 +398,16 @@ class InternetSocket extends EventTarget {
     }, fail));
   }
   renderPresence() {
-    const next = new Map();
-    for (const [id, sessions] of Object.entries(this.presence)) {
-      if (!this.members[id]) continue;
-      const latest = Object.values(sessions).sort((a, b) => b.started - a.started)[0];
-      if (latest) next.set(id, { ...latest, id, username: this.members[id].username, controlCapable: false });
-      if (id === this.me && latest?.started > this.started) { this.close(4001); return; }
-    }
+    const { participants, superseded } = window.DiscordiaAdvanced.summarizePresence(
+      this.presence, this.members, { id: this.me, instance: this.instance, started: this.started });
+    if (superseded) { this.close(4001); return; }
+    const next = new Map(participants.map((participant) => [participant.id, participant]));
     for (const [id, old] of this.known) {
       if (!next.has(id)) this.emit({ type: 'participant-left', participantId: id });
       else if (old.sharing && !next.get(id).sharing) this.emit({ type: 'share-stopped', participantId: id });
     }
     this.known = next;
-    this.emit({ type: 'presence', participants: [...next.values()] });
+    this.emit({ type: 'presence', participants });
   }
   async handle(message) {
     if (message.type === 'ping') return this.emit({ type: 'pong' });
@@ -397,9 +415,16 @@ class InternetSocket extends EventTarget {
     if (message.type === 'join-group') return this.join(message.groupId);
     if (!this.room || this.readyState !== 1) return;
     if (['share-started', 'share-stopped'].includes(message.type)) {
-      usage.writes += 1;
-      return update(at(this.presencePath), { sharing: message.type === 'share-started', sourceName: String(message.sourceName || '').slice(0, 120),
-        shareQuality: String(message.quality || '').slice(0, 50), sharingAudio: Boolean(message.audio), controlCapable: false });
+      this.shareState = message.type === 'share-started' ? {
+        sharing: true,
+        sourceName: String(message.sourceName || '').slice(0, 120),
+        shareQuality: String(message.quality || '').slice(0, 50),
+        sharingAudio: Boolean(message.audio),
+        controlCapable: false
+      } : null;
+      // Full rewrite (not a partial update): the presence node may have been
+      // removed by a reconnect, and a partial write would fail validation.
+      return this.enterPresence();
     }
     if (!ALLOWED_MESSAGES.has(message.type)) return;
     usage.signals += 1;

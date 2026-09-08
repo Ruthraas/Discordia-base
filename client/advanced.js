@@ -107,5 +107,38 @@
     const w = (videoWidth || width) * ratio, h = (videoHeight || height) * ratio;
     return { x: (width - w) / 2, y: (height - h) / 2, width: w, height: h };
   }
-  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, advanceAdaptiveQuality, isAllowedHost, videoArea };
+
+  // Turns the raw Realtime Database `presence` and `members` maps into the roster
+  // the room UI renders. `self` is `{ id, instance, started }` for this session.
+  // Kept pure so the reconnect/flapping rules stay covered by unit tests.
+  function summarizePresence(presence, members, self) {
+    const presenceMap = presence && typeof presence === 'object' ? presence : {};
+    const memberMap = members && typeof members === 'object' ? members : {};
+    const me = self || {};
+    // While a reconnect refreshes `members` and `presence` independently, an
+    // empty `members` snapshot must not blank the whole list: trust the name in
+    // the presence payload until `members` catches up.
+    const membersLoaded = Object.keys(memberMap).length > 0;
+    const participants = [];
+    let superseded = false;
+    for (const [id, sessions] of Object.entries(presenceMap)) {
+      const ranked = Object.entries(sessions && typeof sessions === 'object' ? sessions : {})
+        .filter(([, session]) => session && typeof session === 'object')
+        .sort(([, a], [, b]) => (Number(b.started) || 0) - (Number(a.started) || 0));
+      const [latestKey, latest] = ranked[0] || [];
+      if (!latest) continue;
+      if (membersLoaded && !memberMap[id]) continue;
+      const username = memberMap[id]?.username || latest.username || 'Integrante';
+      participants.push({ ...latest, id, username, controlCapable: false });
+      // Another live session for this account replaced us — but only if it is a
+      // different instance and clearly newer, so clock skew between two of the
+      // user's own machines cannot ping-pong logins.
+      if (id === me.id && latestKey !== me.instance && Number(latest.started) > (Number(me.started) || 0) + 10_000) {
+        superseded = true;
+      }
+    }
+    return { participants, superseded };
+  }
+
+  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, advanceAdaptiveQuality, isAllowedHost, videoArea, summarizePresence };
 });
