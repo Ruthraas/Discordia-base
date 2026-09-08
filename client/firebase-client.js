@@ -13,6 +13,10 @@ const uid = () => { if (!auth?.currentUser) throw new Error('Entre na sua conta 
 const at = (path) => ref(db, path);
 const read = async (path) => { usage.reads += 1; return (await get(at(path))).val(); };
 const write = (path, value) => { usage.writes += 1; return set(at(path), value); };
+const writeMany = (values) => {
+  usage.writes += Object.keys(values).length;
+  return update(ref(db), values);
+};
 const code = () => crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
 const user = () => ({ id: uid(), username: auth.currentUser.displayName || 'Integrante' });
 const localProfile = () => {
@@ -80,7 +84,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.0',
+      version: '0.7.1',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
@@ -125,8 +129,7 @@ async function request(path, options = {}) {
     const id = crypto.randomUUID(), inviteCode = code();
     const group = { name, ownerId: me, inviteCode, inviteExpiresAt: 0 };
     const username = user().username;
-    usage.writes += 4;
-    await update(db, {
+    await writeMany({
       ['rooms/' + id]: group,
       ['members/' + id + '/' + me]: { username, inviteCode },
       ['userRooms/' + me + '/' + id]: true,
@@ -141,8 +144,7 @@ async function request(path, options = {}) {
     if (!id) throw new Error('Convite inexistente ou revogado.');
     const group = await read('rooms/' + id);
     if (!group) throw new Error('Grupo não encontrado.');
-    usage.writes += 2;
-    await update(db, {
+    await writeMany({
       ['members/' + id + '/' + me]: { username: user().username, inviteCode },
       ['userRooms/' + me + '/' + id]: true
     });
