@@ -76,9 +76,10 @@ async function requestGroupOverRest(path, options) {
   if (!inviteCode) throw new Error('Código de convite inválido.');
   const id = await restRead('invites/' + inviteCode);
   if (!id) throw new Error('Convite inexistente ou revogado.');
-  const group = await restRead('rooms/' + id);
+  // A guest cannot read the room until its membership exists.
   await restUpdate({ ['members/' + id + '/' + me]: { username: user().username, inviteCode } });
   await restUpdate({ ['userRooms/' + me + '/' + id]: true });
+  const group = await restRead('rooms/' + id);
   if (!group) throw new Error('Grupo não encontrado.');
   return { group: { ...group, id, adminIds: [] } };
 }
@@ -184,7 +185,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.5',
+      version: '0.7.6',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
