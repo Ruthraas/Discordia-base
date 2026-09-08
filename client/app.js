@@ -214,7 +214,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.7.1' }
+  updateStatus: { state: 'idle', currentVersion: '0.7.2' }
 };
 
 function showAuthCredentials(mode) {
@@ -562,10 +562,15 @@ function clearActiveGroup() {
 
 async function createGroup(event) {
   event.preventDefault();
-  elements.groupError.textContent = '';
+  const submit = elements.createGroupForm.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  submit.textContent = 'CRIANDO…';
+  elements.groupError.textContent = 'Criando seu grupo…';
   try {
     const data = await api('/api/groups', { method: 'POST', body: JSON.stringify({ name: elements.groupName.value }) });
     state.groups.push(data.group);
+    persistSession();
     elements.groupName.value = '';
     closeModal(elements.groupModal);
     renderGroups();
@@ -573,12 +578,19 @@ async function createGroup(event) {
     window.DiscordiaFirebase?.recordAppLog?.('info', 'Grupo criado', 'grupos');
   } catch (error) {
     elements.groupError.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = 'CRIAR';
   }
 }
 
 async function joinGroup(event) {
   event.preventDefault();
-  elements.groupError.textContent = '';
+  const submit = elements.joinGroupForm.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  submit.textContent = 'ENTRANDO…';
+  elements.groupError.textContent = 'Procurando o grupo…';
   try {
     const smartInvite = parseSmartInvite(elements.inviteCode.value);
     if (smartInvite && smartInvite.host !== serverIpForDisplay(state.serverUrl)) {
@@ -593,6 +605,9 @@ async function joinGroup(event) {
     selectGroup(group);
   } catch (error) {
     elements.groupError.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+    submit.textContent = 'ENTRAR';
   }
 }
 
@@ -814,6 +829,7 @@ async function joinGroupByCode(inviteCode) {
   const data = await api('/api/groups/join', { method: 'POST', body: JSON.stringify({ inviteCode }) });
   if (!state.groups.some((group) => group.id === data.group.id)) state.groups.push(data.group);
   else state.groups = state.groups.map((group) => group.id === data.group.id ? data.group : group);
+  persistSession();
   renderGroups();
   window.DiscordiaFirebase?.recordAppLog?.('info', 'Entrada em grupo', 'grupos');
   return data.group;
@@ -990,6 +1006,10 @@ function connectSocket() {
 
   socket.addEventListener('error', () => {
     if (socket === state.socket) updateConnectionStatus('reconnecting', 'RECONECTANDO AO HOST');
+  });
+
+  socket.addEventListener('offline', () => {
+    if (socket === state.socket) updateConnectionStatus('reconnecting', navigator.onLine ? 'RECONECTANDO' : 'SEM REDE');
   });
 }
 

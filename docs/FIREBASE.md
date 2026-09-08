@@ -2,7 +2,7 @@
 
 ## Publicar regras do painel administrativo
 
-O painel de acompanhamento da versão 0.7.1 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
+O painel de acompanhamento da versão 0.7.2 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
 
 ```powershell
 npx firebase-tools login

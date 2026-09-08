@@ -4,7 +4,10 @@ import { initializeAuth, browserLocalPersistence, createUserWithEmailAndPassword
 import { getDatabase, ref, get, set, update, remove, onValue, onChildAdded,
   onDisconnect, push, serverTimestamp } from 'firebase/database';
 
-let auth, db;
+let auth, db, stopConnectionMonitor;
+let databaseConnected = false;
+const connectionListeners = new Set();
+const connectionWaiters = new Set();
 const ADMIN_EMAIL = 'ruhtraaas@gmail.com';
 const usage = { reads: 0, writes: 0, signals: 0, errors: 0, startedAt: Date.now() };
 const config = window.DISCORDIA_FIREBASE_CONFIG || {};
@@ -24,6 +27,45 @@ const localProfile = () => {
   catch { return {}; }
 };
 
+function publishConnectionState(connected) {
+  databaseConnected = connected;
+  for (const listener of connectionListeners) listener(connected);
+  if (!connected) return;
+  for (const resolve of connectionWaiters) resolve();
+  connectionWaiters.clear();
+}
+
+function subscribeDatabaseConnection(listener) {
+  connectionListeners.add(listener);
+  listener(databaseConnected);
+  return () => connectionListeners.delete(listener);
+}
+
+function startConnectionMonitor() {
+  if (stopConnectionMonitor) return;
+  stopConnectionMonitor = onValue(at('.info/connected'),
+    (snapshot) => publishConnectionState(snapshot.val() === true),
+    () => publishConnectionState(false));
+}
+
+function waitForDatabaseConnection(timeoutMs = 5_000) {
+  if (databaseConnected) return Promise.resolve();
+  if (navigator.onLine === false) return Promise.reject(Object.assign(new Error('Sem Internet. Reconecte e tente novamente.'), { code: 'database/unavailable' }));
+  return new Promise((resolve, reject) => {
+    let timer;
+    const ready = () => {
+      clearTimeout(timer);
+      connectionWaiters.delete(ready);
+      resolve();
+    };
+    connectionWaiters.add(ready);
+    timer = setTimeout(() => {
+      connectionWaiters.delete(ready);
+      reject(Object.assign(new Error('O serviço de grupos não respondeu. Confira sua Internet ou VPN e tente novamente.'), { code: 'database/unavailable' }));
+    }, timeoutMs);
+  });
+}
+
 async function initialize() {
   if (!configured) throw new Error('Configure client/firebase-config.js seguindo docs/FIREBASE.md.');
   if (!auth) {
@@ -31,6 +73,7 @@ async function initialize() {
     auth = initializeAuth(app, { persistence: browserLocalPersistence });
     auth.languageCode = 'pt-BR';
     db = getDatabase(app);
+    startConnectionMonitor();
   }
   await auth.authStateReady();
 }
@@ -45,6 +88,7 @@ function friendly(error) {
     'auth/too-many-requests': 'Muitas tentativas. Aguarde um pouco antes de tentar novamente.',
     'auth/operation-not-allowed': 'Ative E-mail/senha no Firebase Authentication.',
     'auth/invalid-api-key': 'A apiKey do Firebase não foi configurada corretamente.',
+    'database/unavailable': error.message,
     'PERMISSION_DENIED': 'Sem permissão. Confira as regras do Realtime Database e seu acesso ao grupo.'
   };
   return new Error(messages[error.code] || error.message || 'Não foi possível acessar o Firebase.');
@@ -84,7 +128,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.1',
+      version: '0.7.2',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
@@ -110,6 +154,7 @@ async function groups() {
 
 async function request(path, options = {}) {
   await initialize();
+  await waitForDatabaseConnection();
   const me = uid(), method = options.method || 'GET';
   const body = options.body ? JSON.parse(options.body) : {};
   if (path === '/api/session') return {
@@ -142,12 +187,14 @@ async function request(path, options = {}) {
     if (!inviteCode) throw new Error('Código de convite inválido.');
     const id = await read('invites/' + inviteCode);
     if (!id) throw new Error('Convite inexistente ou revogado.');
-    const group = await read('rooms/' + id);
+    const [group] = await Promise.all([
+      read('rooms/' + id),
+      writeMany({
+        ['members/' + id + '/' + me]: { username: user().username, inviteCode },
+        ['userRooms/' + me + '/' + id]: true
+      })
+    ]);
     if (!group) throw new Error('Grupo não encontrado.');
-    await writeMany({
-      ['members/' + id + '/' + me]: { username: user().username, inviteCode },
-      ['userRooms/' + me + '/' + id]: true
-    });
     return { group: { ...group, id, adminIds: [] } };
   }
   const match = path.match(/^\/api\/groups\/([^/]+)(?:\/(invite|members)(?:\/([^/]+))?)?$/);
@@ -215,13 +262,16 @@ class InternetSocket extends EventTarget {
   async start() {
     await initialize();
     this.me = uid();
-    this.listeners.push(onValue(at('.info/connected'), async (snapshot) => {
+    this.listeners.push(subscribeDatabaseConnection((connected) => {
       if (this.readyState === 3) return;
-      // Firebase briefly reports false while the browser changes network,
-      // wakes from sleep, or renews the auth socket. Do not tear down the
-      // signaling adapter here: closing it made the UI loop forever in
-      // "reconnecting" even though RTDB recovered moments later.
-      if (!snapshot.val()) return;
+      if (!connected) {
+        if (this.readyState === 1) {
+          this.readyState = 0;
+          this.dispatchEvent(new Event('offline'));
+        }
+        return;
+      }
+      if (this.readyState === 1) return;
       this.readyState = 1;
       this.dispatchEvent(new Event('open'));
     }));

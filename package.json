@@ -1,6 +1,6 @@
 {
   "name": "screen-share",
-  "version": "0.7.1",
+  "version": "0.7.2",
   "description": "Grupos privados para compartilhar janelas e telas com amigos.",
   "main": "electron/main.js",
   "author": "Screen Share",

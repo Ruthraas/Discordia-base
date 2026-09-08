@@ -4,7 +4,7 @@ Aplicativo Windows minimalista para compartilhar uma janela ou a tela inteira em
 
 ## Baixar
 
-A versão atual é a `0.7.1`. Baixe `Screen-Share-Setup-0.7.1.exe` em:
+A versão atual é a `0.7.2`. Baixe `Screen-Share-Setup-0.7.2.exe` em:
 
 https://github.com/Ruthraas/Discordia/releases/latest
 
@@ -41,4 +41,4 @@ Configuração do serviço de contas: [docs/FIREBASE.md](docs/FIREBASE.md).
 
 Preparação do banco em São Paulo: [docs/FIRESTORE-BRASIL.md](docs/FIRESTORE-BRASIL.md).
 
-Notas da versão: [docs/releases/0.7.1.md](docs/releases/0.7.1.md).
+Notas da versão: [docs/releases/0.7.2.md](docs/releases/0.7.2.md).
