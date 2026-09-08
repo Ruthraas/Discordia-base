@@ -14,7 +14,7 @@ bonitas e faceis quero sidebars simples e bonitas quero icones flutuando quero c
 /-> Quero melhoria dos bottões
 /-> colocar uma aba de costumizar perfil
 /-> A parte de configurar o tema: tem que ser parecido com o configuração de tema do zen-browser sabe? onde escolhemos:
-   | - granulação
+   | - granulaçãow
    | - uma dot e um espaço para mecher essa dot para controlar opacidade escuro claro...
    | - uma parte de tipografias.
 /-> Quero que você pense em usuario!
@@ -27,4 +27,3 @@ bonitas e faceis quero sidebars simples e bonitas quero icones flutuando quero c
 Failed to execute 'setRemoteDescription' on 'RTCPeerConnection': Failed to set remote offer sdp: The order of m-lines in subsequent offer doesn't match order from previous offer/answer.
 /-> conectividade testa sua internet antes de tudo!
 /-> A parte de conectividade com o servidor é que ele ta no usa do firebase... não achei mais nenhuma outra coisa que melhorasse ou deixasse no brasil por isso deve estar tao atrasado!
-
