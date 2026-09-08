@@ -7,7 +7,7 @@ const QUALITY_PRESETS = {
   balanced: { label: 'Nítida · 1080p 30', badge: '1080P', description: 'Texto nítido · até 10 Mbps por espectador', width: 1920, height: 1080, fps: 30, bitrate: 10_000_000, degradation: 'maintain-resolution' },
   max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Até 18 Mbps por espectador; depende da fonte, rede e PC', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' }
 };
-const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', grain: 18 };
+const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', panel: '#17191d', text: '#f5f7f2', grain: 24, radius: 12 };
 const DEFAULT_ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
@@ -120,6 +120,15 @@ const elements = {
   baseValue: document.querySelector('#base-value'),
   grainIntensity: document.querySelector('#grain-intensity'),
   grainValue: document.querySelector('#grain-value'),
+  panelColor: document.querySelector('#panel-color'),
+  panelValue: document.querySelector('#panel-value'),
+  textColor: document.querySelector('#text-color'),
+  textValue: document.querySelector('#text-value'),
+  cornerRadius: document.querySelector('#corner-radius'),
+  cornerRadiusValue: document.querySelector('#corner-radius-value'),
+  interfaceSounds: document.querySelector('#interface-sounds'),
+  profilePhoto: document.querySelector('#profile-photo'),
+  profilePhotoPreview: document.querySelector('#profile-photo-preview'),
   loginBrightness: document.querySelector('#login-brightness'),
   loginBrightnessValue: document.querySelector('#login-brightness-value'),
   loginGrainIntensity: document.querySelector('#login-grain-intensity'),
@@ -128,6 +137,15 @@ const elements = {
   desktopNotifications: document.querySelector('#desktop-notifications'),
   resetThemeButton: document.querySelector('#reset-theme-button'),
   diagnosticsModal: document.querySelector('#diagnostics-modal'),
+  adminButton: document.querySelector('#admin-button'),
+  adminModal: document.querySelector('#admin-modal'),
+  adminUsageLabel: document.querySelector('#admin-usage-label'),
+  adminUsageProgress: document.querySelector('#admin-usage-progress'),
+  adminReads: document.querySelector('#admin-reads'),
+  adminWrites: document.querySelector('#admin-writes'),
+  adminSignals: document.querySelector('#admin-signals'),
+  adminErrors: document.querySelector('#admin-errors'),
+  adminLogList: document.querySelector('#admin-log-list'),
   diagnosticServer: document.querySelector('#diagnostic-server'),
   diagnosticPing: document.querySelector('#diagnostic-ping'),
   diagnosticJitter: document.querySelector('#diagnostic-jitter'),
@@ -194,7 +212,9 @@ const state = {
   diagnostics: null,
   adaptiveTimer: null,
   effectiveQualityLabel: '',
-  updateStatus: { state: 'idle', currentVersion: '0.6.2' }
+  pendingProfilePhoto: null,
+  sessionLogged: false,
+  updateStatus: { state: 'idle', currentVersion: '0.7.0' }
 };
 
 function showAuthCredentials(mode) {
@@ -334,9 +354,14 @@ async function enterApplication() {
   elements.profileName.textContent = state.user.username;
   elements.profileAvatar.textContent = state.user.username.slice(0, 1).toUpperCase();
   applySavedProfile();
+  elements.adminButton.classList.toggle('hidden', !window.DiscordiaFirebase?.isAdmin?.());
   updateConnectionStatus('reconnecting', 'CONECTANDO');
   renderGroups();
   connectSocket();
+  if (!state.sessionLogged) {
+    state.sessionLogged = true;
+    window.DiscordiaFirebase?.recordAppLog?.('info', 'Aplicativo aberto', 'sessão');
+  }
   if (state.groups.length === 1) selectGroup(state.groups[0]);
 }
 
@@ -545,6 +570,7 @@ async function createGroup(event) {
     closeModal(elements.groupModal);
     renderGroups();
     selectGroup(data.group);
+    window.DiscordiaFirebase?.recordAppLog?.('info', 'Grupo criado', 'grupos');
   } catch (error) {
     elements.groupError.textContent = error.message;
   }
@@ -789,6 +815,7 @@ async function joinGroupByCode(inviteCode) {
   if (!state.groups.some((group) => group.id === data.group.id)) state.groups.push(data.group);
   else state.groups = state.groups.map((group) => group.id === data.group.id ? data.group : group);
   renderGroups();
+  window.DiscordiaFirebase?.recordAppLog?.('info', 'Entrada em grupo', 'grupos');
   return data.group;
 }
 
@@ -931,7 +958,12 @@ function connectSocket() {
   socket.addEventListener('message', (event) => {
     if (socket !== state.socket) return;
     lastResponse = Date.now();
-    try { handleSocketMessage(JSON.parse(event.data)).catch((error) => showToast(error.message)); } catch { /* mensagem inválida é ignorada */ }
+    try {
+      handleSocketMessage(JSON.parse(event.data)).catch((error) => {
+        recordClientError(error, 'conexão');
+        showToast(error.message);
+      });
+    } catch { /* mensagem inválida é ignorada */ }
   });
 
   function reconnect(event = {}) {
@@ -1833,11 +1865,22 @@ function renderMinimizedStreams(visibleIds) {
     const avatar = document.createElement('span');
     avatar.className = 'avatar';
     avatar.textContent = participant.username.slice(0, 1).toUpperCase();
+    decorateAvatar(avatar, participant);
     const name = document.createElement('span');
     name.textContent = participant.username;
     button.append(avatar, name);
     button.addEventListener('click', () => restoreStream(id));
     elements.minimizedStreams.append(button);
+  }
+}
+
+function decorateAvatar(element, participant) {
+  if (participant.profileColor) element.style.backgroundColor = participant.profileColor;
+  if (participant.profilePhoto?.startsWith('data:image/')) {
+    element.textContent = '';
+    element.style.backgroundImage = `url("${participant.profilePhoto}")`;
+    element.style.backgroundSize = 'cover';
+    element.style.backgroundPosition = 'center';
   }
 }
 
@@ -1853,6 +1896,7 @@ function renderParticipants() {
     if (bubble instanceof HTMLButtonElement) bubble.type = 'button';
     bubble.className = `presence-bubble${participant.sharing ? ' live' : ''}`;
     bubble.textContent = participant.username.slice(0, 1).toUpperCase();
+    decorateAvatar(bubble, participant);
     bubble.title = `${participant.username} · ${participant.sharing ? 'transmitindo' : 'online'}`;
     if (participant.sharing && participant.id !== state.user.id) bubble.addEventListener('click', () => watchParticipant(participant));
     elements.presenceBubbles.append(bubble);
@@ -1862,6 +1906,7 @@ function renderParticipants() {
     const avatar = document.createElement('span');
     avatar.className = 'avatar';
     avatar.textContent = participant.username.slice(0, 1).toUpperCase();
+    decorateAvatar(avatar, participant);
     const copy = document.createElement('div');
     copy.className = 'participant-copy';
     const name = document.createElement('span');
@@ -1869,7 +1914,7 @@ function renderParticipants() {
     name.textContent = participant.id === state.user.id ? `${participant.username} (você)` : participant.username;
     const status = document.createElement('span');
     status.className = `participant-state${participant.sharing ? ' live' : ''}`;
-    status.textContent = participant.sharing ? `Transmitindo ${participant.sourceName || 'tela'}` : 'Disponível no espaço';
+    status.textContent = participant.sharing ? `Transmitindo ${participant.sourceName || 'tela'}` : (participant.bio || 'Disponível no espaço');
     copy.append(name, status);
     if (participant.sharing) {
       const meta = document.createElement('span');
@@ -1994,7 +2039,10 @@ async function startSharing(source) {
     updateShareStatus();
     sendSharePresence();
     startAdaptiveMonitor();
+    playInterfaceSound('start');
+    window.DiscordiaFirebase?.recordAppLog?.('info', 'Transmissão iniciada', 'transmissão');
   } catch (error) {
+    recordClientError(error, 'transmissão');
     if (stream && state.localStream !== stream) stream.getTracks().forEach((track) => track.stop());
     elements.sourceError.textContent = error.name === 'NotAllowedError'
       ? 'O compartilhamento foi cancelado.'
@@ -2021,6 +2069,8 @@ function stopSharing() {
   updateShareStatus();
   renderStreamGrid();
   sendSocket({ type: 'share-stopped' });
+  playInterfaceSound('stop');
+  window.DiscordiaFirebase?.recordAppLog?.('info', 'Transmissão encerrada', 'transmissão');
 }
 
 function updateShareStatus() {
@@ -2143,6 +2193,7 @@ async function copyHostIp() {
 }
 
 function notifyNewShare(participant) {
+  playInterfaceSound('notice');
   if (!state.notificationsEnabled || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   const notification = new Notification('Transmissão iniciada', {
     body: `${participant.username} começou a compartilhar ${participant.sourceName || 'a tela'}.`,
@@ -2153,6 +2204,29 @@ function notifyNewShare(participant) {
     watchParticipant(participant);
     notification.close();
   };
+}
+
+function playInterfaceSound(kind = 'notice') {
+  if (localStorage.getItem('screenshare-sounds') === 'false') return;
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    const context = new AudioContextClass();
+    const sequence = kind === 'start' ? [392, 523] : kind === 'stop' ? [392, 294] : [523, 659];
+    sequence.forEach((frequency, index) => {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const started = context.currentTime + index * .11;
+      oscillator.type = 'sine';
+      oscillator.frequency.value = frequency;
+      gain.gain.setValueAtTime(.0001, started);
+      gain.gain.exponentialRampToValueAtTime(.055, started + .015);
+      gain.gain.exponentialRampToValueAtTime(.0001, started + .16);
+      oscillator.connect(gain).connect(context.destination);
+      oscillator.start(started);
+      oscillator.stop(started + .18);
+    });
+    setTimeout(() => context.close().catch(() => {}), 600);
+  } catch { /* Som é um detalhe opcional. */ }
 }
 
 async function updateNotificationPreference() {
@@ -2343,13 +2417,24 @@ function applyTheme(theme, persist = true) {
   root.setProperty('--accent-ink', accentInk(next.accent));
   root.setProperty('--base', next.base);
   root.setProperty('--base-rgb', hexToRgb(next.base));
+  root.setProperty('--panel', next.panel);
+  root.setProperty('--panel-strong', `color-mix(in srgb, ${next.panel} 84%, white)`);
+  root.setProperty('--panel-soft', `color-mix(in srgb, ${next.panel} 88%, ${next.base})`);
+  root.setProperty('--text', next.text);
+  root.setProperty('--radius', `${next.radius}px`);
   root.setProperty('--grain-opacity', String(next.grain / 100));
   elements.accentColor.value = next.accent;
   elements.baseColor.value = next.base;
   elements.grainIntensity.value = String(next.grain);
+  elements.panelColor.value = next.panel;
+  elements.textColor.value = next.text;
+  elements.cornerRadius.value = String(next.radius);
   elements.accentValue.textContent = next.accent.toUpperCase();
   elements.baseValue.textContent = next.base.toUpperCase();
   elements.grainValue.textContent = `${next.grain}%`;
+  elements.panelValue.textContent = next.panel.toUpperCase();
+  elements.textValue.textContent = next.text.toUpperCase();
+  elements.cornerRadiusValue.textContent = `${next.radius}px`;
   if (elements.loginGrainIntensity) {
     elements.loginGrainIntensity.value = String(next.grain);
     elements.loginGrainValue.textContent = `${next.grain}%`;
@@ -2379,7 +2464,14 @@ function setCompactSidebar(compact, persist = true) {
 }
 
 function readThemeControls() {
-  applyTheme({ accent: elements.accentColor.value, base: elements.baseColor.value, grain: Number(elements.grainIntensity.value) });
+  applyTheme({
+    accent: elements.accentColor.value,
+    base: elements.baseColor.value,
+    panel: elements.panelColor.value,
+    text: elements.textColor.value,
+    grain: Number(elements.grainIntensity.value),
+    radius: Number(elements.cornerRadius.value)
+  });
 }
 
 function readSavedProfile() {
@@ -2394,6 +2486,10 @@ function applySavedProfile() {
   elements.profileName.textContent = name;
   elements.profileAvatar.textContent = name.slice(0, 1).toUpperCase();
   elements.profileAvatar.style.background = profile.color || '';
+  elements.profileAvatar.style.backgroundImage = profile.photo ? `url("${profile.photo}")` : '';
+  elements.profileAvatar.style.backgroundSize = 'cover';
+  elements.profileAvatar.style.backgroundPosition = 'center';
+  if (profile.photo) elements.profileAvatar.textContent = '';
   elements.profileAvatar.title = profile.bio || name;
 }
 
@@ -2402,8 +2498,11 @@ function openProfileSettings() {
   elements.profileDisplayName.value = profile.name || state.user?.username || '';
   elements.profileBio.value = profile.bio || '';
   elements.profileColor.value = profile.color || '#9ec9ac';
+  state.pendingProfilePhoto = profile.photo || null;
+  elements.profilePhotoPreview.textContent = profile.photo ? '' : (profile.name || state.user?.username || 'S').slice(0, 1).toUpperCase();
+  elements.profilePhotoPreview.style.backgroundImage = profile.photo ? `url("${profile.photo}")` : '';
   elements.profileError.textContent = '';
-  openModal(elements.profileModal);
+  openModal(elements.settingsModal);
 }
 
 async function saveProfile(event) {
@@ -2413,14 +2512,45 @@ async function saveProfile(event) {
   elements.profileForm.querySelector('button[type="submit"]').disabled = true;
   try {
     if (state.internet) await window.DiscordiaFirebase.updateAccountProfile(name);
-    localStorage.setItem('screenshare-profile', JSON.stringify({ name, bio: elements.profileBio.value.trim(), color: elements.profileColor.value }));
+    localStorage.setItem('screenshare-profile', JSON.stringify({ name, bio: elements.profileBio.value.trim(), color: elements.profileColor.value, photo: state.pendingProfilePhoto }));
     state.user.username = name;
     persistSession();
     applySavedProfile();
-    closeModal(elements.profileModal);
+    if (state.activeGroup) {
+      sendSocket({ type: 'leave' });
+      sendSocket({ type: 'join-group', groupId: state.activeGroup.id });
+    }
+    closeModal(elements.settingsModal);
     showToast('Perfil atualizado. Ele aparecerá assim na próxima entrada no grupo.');
   } catch (error) { elements.profileError.textContent = error.message || 'Não foi possível salvar seu perfil.'; }
   finally { elements.profileForm.querySelector('button[type="submit"]').disabled = false; }
+}
+
+async function selectProfilePhoto(file) {
+  if (!file) return;
+  if (!file.type.startsWith('image/') || file.size > 8 * 1024 * 1024) {
+    elements.profileError.textContent = 'Escolha uma imagem PNG, JPG ou WebP de até 8 MB.';
+    return;
+  }
+  const source = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const image = await new Promise((resolve, reject) => {
+    const value = new Image();
+    value.onload = () => resolve(value);
+    value.onerror = reject;
+    value.src = source;
+  });
+  const canvas = document.createElement('canvas');
+  canvas.width = 192; canvas.height = 192;
+  const side = Math.min(image.naturalWidth, image.naturalHeight);
+  canvas.getContext('2d').drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 192, 192);
+  state.pendingProfilePhoto = canvas.toDataURL('image/jpeg', .78);
+  elements.profilePhotoPreview.textContent = '';
+  elements.profilePhotoPreview.style.backgroundImage = `url("${state.pendingProfilePhoto}")`;
 }
 
 async function testLoginConnection() {
@@ -2458,6 +2588,64 @@ function showToast(message) {
   elements.toast.textContent = message;
   elements.toast.classList.remove('hidden');
   toastTimer = setTimeout(() => elements.toast.classList.add('hidden'), 3_800);
+}
+
+function localAppLogs() {
+  try { return JSON.parse(localStorage.getItem('screenshare-error-logs')) || []; }
+  catch { return []; }
+}
+
+function recordClientError(error, context = 'aplicativo') {
+  const message = String(error?.message || error || 'Erro desconhecido').slice(0, 500);
+  const logs = [{ message, context, createdAt: Date.now() }, ...localAppLogs()].slice(0, 80);
+  localStorage.setItem('screenshare-error-logs', JSON.stringify(logs));
+  if (state.internet && state.user) window.DiscordiaFirebase?.recordAppLog?.('error', message, context);
+}
+
+async function refreshAdminPanel() {
+  if (!window.DiscordiaFirebase?.isAdmin?.()) return;
+  openModal(elements.adminModal);
+  const usage = window.DiscordiaFirebase.usage();
+  const total = usage.reads + usage.writes + usage.signals;
+  elements.adminReads.textContent = String(usage.reads);
+  elements.adminWrites.textContent = String(usage.writes);
+  elements.adminSignals.textContent = String(usage.signals);
+  elements.adminErrors.textContent = String(usage.errors + localAppLogs().length);
+  elements.adminUsageLabel.textContent = `${total} operações locais`;
+  elements.adminUsageProgress.style.width = `${Math.min(100, total / 10)}%`;
+  elements.adminLogList.innerHTML = '<p class="muted">Buscando erros recentes…</p>';
+  try {
+    const remote = await window.DiscordiaFirebase.readAdminLogs();
+    const logs = remote.length ? remote : localAppLogs();
+    elements.adminLogList.replaceChildren();
+    if (!logs.length) elements.adminLogList.innerHTML = '<p class="muted">Nenhum erro registrado.</p>';
+    for (const log of logs.slice(0, 50)) {
+      const row = document.createElement('div');
+      row.className = 'admin-log-entry';
+      const title = document.createElement('strong');
+      title.textContent = log.message;
+      const meta = document.createElement('span');
+      meta.textContent = `${log.context || 'aplicativo'} · ${new Date(log.createdAt || Date.now()).toLocaleString('pt-BR')}`;
+      row.append(title, meta);
+      elements.adminLogList.append(row);
+    }
+  } catch (error) {
+    elements.adminLogList.replaceChildren();
+    const message = document.createElement('p');
+    message.className = 'muted';
+    message.textContent = localAppLogs().length ? 'Mostrando apenas os erros deste computador. Publique as regras para reunir todos.' : 'Os registros centralizados serão exibidos depois que as regras forem publicadas.';
+    elements.adminLogList.append(message);
+    for (const log of localAppLogs().slice(0, 50)) {
+      const row = document.createElement('div');
+      row.className = 'admin-log-entry';
+      const title = document.createElement('strong');
+      title.textContent = log.message;
+      const meta = document.createElement('span');
+      meta.textContent = `${log.context} · ${new Date(log.createdAt).toLocaleString('pt-BR')}`;
+      row.append(title, meta);
+      elements.adminLogList.append(row);
+    }
+  }
 }
 
 elements.loginTab.addEventListener('click', () => setAuthMode('login'));
@@ -2527,9 +2715,15 @@ elements.layoutSize.addEventListener('change', () => {
   if (state.gridLimit !== 1) setViewMode('grid');
   renderStreamGrid();
 });
-elements.settingsButton.addEventListener('click', () => openModal(elements.settingsModal));
+elements.settingsButton.addEventListener('click', openProfileSettings);
 elements.profileSettingsButton.addEventListener('click', openProfileSettings);
 elements.profileForm.addEventListener('submit', saveProfile);
+elements.adminButton.addEventListener('click', refreshAdminPanel);
+document.querySelector('#refresh-admin-button').addEventListener('click', refreshAdminPanel);
+document.querySelector('#clear-local-logs').addEventListener('click', () => {
+  localStorage.removeItem('screenshare-error-logs');
+  refreshAdminPanel();
+});
 document.querySelector('#login-connection-test').addEventListener('click', testLoginConnection);
 elements.diagnosticsButton.addEventListener('click', openDiagnostics);
 document.querySelector('#preflight-button').addEventListener('click', openDiagnostics);
@@ -2538,7 +2732,10 @@ elements.exportDiagnosticsButton.addEventListener('click', exportDiagnostics);
 elements.compactSidebarButton.addEventListener('click', () => setCompactSidebar(!elements.appView.classList.contains('sidebar-compact')));
 elements.accentColor.addEventListener('input', readThemeControls);
 elements.baseColor.addEventListener('input', readThemeControls);
+elements.panelColor.addEventListener('input', readThemeControls);
+elements.textColor.addEventListener('input', readThemeControls);
 elements.grainIntensity.addEventListener('input', readThemeControls);
+elements.cornerRadius.addEventListener('input', readThemeControls);
 document.querySelector('#text-scale').addEventListener('input', (event) => setTextScale(event.target.value));
 elements.loginBrightness?.addEventListener('input', (event) => setLoginBrightness(event.target.value));
 elements.loginGrainIntensity?.addEventListener('input', (event) => {
@@ -2547,6 +2744,13 @@ elements.loginGrainIntensity?.addEventListener('input', (event) => {
 });
 elements.loginTextScale?.addEventListener('input', (event) => setTextScale(Number(event.target.value) * 100));
 elements.desktopNotifications.addEventListener('change', updateNotificationPreference);
+elements.interfaceSounds.addEventListener('change', () => {
+  localStorage.setItem('screenshare-sounds', elements.interfaceSounds.checked ? 'true' : 'false');
+  if (elements.interfaceSounds.checked) playInterfaceSound('notice');
+});
+elements.profilePhoto.addEventListener('change', (event) => selectProfilePhoto(event.target.files?.[0]).catch(() => {
+  elements.profileError.textContent = 'Não foi possível abrir essa imagem.';
+}));
 elements.resetThemeButton.addEventListener('click', () => applyTheme(DEFAULT_THEME));
 
 for (const button of document.querySelectorAll('[data-close-modal]')) {
@@ -2582,6 +2786,8 @@ window.addEventListener('offline', () => {
   revokeCollaboration();
   updateConnectionStatus('reconnecting', 'SEM REDE');
 });
+window.addEventListener('error', (event) => recordClientError(event.error || event.message, 'janela'));
+window.addEventListener('unhandledrejection', (event) => recordClientError(event.reason, 'tarefa'));
 window.addEventListener('blur', () => { if (state.controllingId) stopRemoteControl(); });
 window.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
@@ -2643,6 +2849,7 @@ async function boot() {
     }
   } catch { /* Use the default layout. */ }
   elements.desktopNotifications.checked = state.notificationsEnabled;
+  elements.interfaceSounds.checked = localStorage.getItem('screenshare-sounds') !== 'false';
   renderRecentServers();
   window.discordiaDesktop?.onInviteReceived?.(prepareSmartInvite);
   window.discordiaDesktop?.onShortcut?.(handleShortcut);

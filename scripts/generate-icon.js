@@ -1,77 +1,57 @@
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow } = require('electron');
+const { PNG } = require('pngjs');
 
-const iconMarkup = `<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <style>
-    * { box-sizing: border-box; }
-    html, body { width: 512px; height: 512px; margin: 0; overflow: hidden; background: transparent; }
-    body { display: grid; place-items: center; }
-    .icon {
-      position: relative;
-      display: grid;
-      width: 448px;
-      height: 448px;
-      place-items: center;
-      border: 5px solid #3b3b3f;
-      border-radius: 132px;
-      color: #e6e6e1;
-      background:
-        radial-gradient(circle at 32% 20%, rgba(255,255,255,.07), transparent 28%),
-        linear-gradient(145deg, #252528 0%, #151517 52%, #0c0c0e 100%);
-      box-shadow: inset 0 -24px 50px rgba(0, 0, 0, .3);
-    }
-    .icon::before {
-      content: '';
-      position: absolute;
-      left: 108px;
-      top: 122px;
-      width: 224px;
-      height: 156px;
-      border: 16px solid #e6e6e1;
-      border-radius: 42px;
-      transform: skewY(-10deg);
-      box-shadow: 32px 34px 0 -16px #151517, 32px 34px 0 0 #9ec9ac;
-    }
-    .icon::before { clip-path: polygon(0 0, 100% 0, 100% 42%, 61% 42%, 61% 100%, 0 100%); }
-    .icon::after {
-      content: '';
-      position: absolute;
-      right: 82px;
-      bottom: 82px;
-      width: 70px;
-      height: 70px;
-      border: 14px solid #111113;
-      border-radius: 50%;
-      background: #9ec9ac;
-      box-shadow: 0 8px 18px rgba(0, 0, 0, .45);
-    }
-  </style>
-</head>
-<body><div class="icon" aria-label="Screen Share"></div></body>
-</html>`;
+const scale = 4;
+const size = 512;
+const canvas = new PNG({ width: size * scale, height: size * scale, colorType: 6 });
 
-app.whenReady().then(async () => {
-  const window = new BrowserWindow({
-    width: 512,
-    height: 512,
-    useContentSize: true,
-    frame: false,
-    show: false,
-    transparent: true,
-    webPreferences: { offscreen: true }
-  });
-  await window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(iconMarkup)}`);
-  const image = await window.webContents.capturePage({ x: 0, y: 0, width: 512, height: 512 });
-  const buildDirectory = path.join(__dirname, '..', 'build');
-  fs.mkdirSync(buildDirectory, { recursive: true });
-  fs.writeFileSync(path.join(buildDirectory, 'icon.png'), image.toPNG());
-  window.destroy();
-  app.quit();
-}).catch((error) => {
-  console.error(error);
-  app.exit(1);
-});
+function paint(x, y, color) {
+  const index = (canvas.width * y + x) * 4;
+  canvas.data[index] = color[0];
+  canvas.data[index + 1] = color[1];
+  canvas.data[index + 2] = color[2];
+  canvas.data[index + 3] = color[3] ?? 255;
+}
+
+function roundedRect(left, top, width, height, radius, color, border = 0, borderColor = color) {
+  left *= scale; top *= scale; width *= scale; height *= scale; radius *= scale; border *= scale;
+  for (let y = Math.floor(top); y < Math.ceil(top + height); y += 1) {
+    for (let x = Math.floor(left); x < Math.ceil(left + width); x += 1) {
+      const dx = Math.max(left + radius - x, 0, x - (left + width - radius));
+      const dy = Math.max(top + radius - y, 0, y - (top + height - radius));
+      if (dx * dx + dy * dy > radius * radius) continue;
+      if (border) {
+        const innerRadius = Math.max(0, radius - border);
+        const ix = Math.max(left + border + innerRadius - x, 0, x - (left + width - border - innerRadius));
+        const iy = Math.max(top + border + innerRadius - y, 0, y - (top + height - border - innerRadius));
+        const inside = x >= left + border && x < left + width - border && y >= top + border && y < top + height - border && ix * ix + iy * iy <= innerRadius * innerRadius;
+        paint(x, y, inside ? color : borderColor);
+      } else paint(x, y, color);
+    }
+  }
+}
+
+roundedRect(32, 32, 448, 448, 126, [15, 16, 20, 255], 5, [58, 61, 67, 255]);
+roundedRect(112, 132, 235, 157, 38, [15, 16, 20, 255], 15, [236, 239, 234, 255]);
+roundedRect(165, 203, 235, 157, 38, [15, 16, 20, 255], 15, [158, 201, 172, 255]);
+roundedRect(234, 175, 48, 92, 18, [15, 16, 20, 255]);
+roundedRect(350, 350, 58, 58, 29, [158, 201, 172, 255], 9, [15, 16, 20, 255]);
+
+const output = new PNG({ width: size, height: size, colorType: 6 });
+for (let y = 0; y < size; y += 1) {
+  for (let x = 0; x < size; x += 1) {
+    const totals = [0, 0, 0, 0];
+    for (let sy = 0; sy < scale; sy += 1) for (let sx = 0; sx < scale; sx += 1) {
+      const source = ((y * scale + sy) * canvas.width + x * scale + sx) * 4;
+      for (let channel = 0; channel < 4; channel += 1) totals[channel] += canvas.data[source + channel];
+    }
+    const target = (y * size + x) * 4;
+    for (let channel = 0; channel < 4; channel += 1) output.data[target + channel] = Math.round(totals[channel] / (scale * scale));
+  }
+}
+
+const buildDirectory = path.join(__dirname, '..', 'build');
+fs.mkdirSync(buildDirectory, { recursive: true });
+fs.writeFileSync(path.join(buildDirectory, 'icon.png'), PNG.sync.write(output));
+console.log('Ícone Screen Share criado em build/icon.png');

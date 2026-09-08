@@ -1,5 +1,16 @@
 # Screen Share sem Radmin — configuração do Firebase
 
+## Publicar regras do painel administrativo
+
+O painel de acompanhamento da versão 0.7.0 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
+
+```powershell
+npx firebase-tools login
+npx firebase-tools deploy --only database --project screenshare-36bcf
+```
+
+A autenticação da CLI abre o navegador. Não coloque a senha da conta em arquivos ou comandos. Depois da publicação, somente a conta administradora definida nas regras poderá ler os registros reunidos; cada usuário pode gravar apenas os próprios eventos.
+
 Este guia configura **contas por e-mail/senha, grupos, convites e sinalização** no Firebase. Áudio e vídeo seguem diretamente entre os computadores via WebRTC: não são gravados no banco nem enviados ao Firebase Storage.
 
 O código já oferece o botão **ENTRAR PELA INTERNET**, mas ele só funciona depois de você criar o projeto, publicar as regras e preencher a configuração abaixo. Não criei uma conta ou projeto externo em seu nome.

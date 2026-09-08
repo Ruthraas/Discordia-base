@@ -47,6 +47,7 @@ function createWindow() {
     minWidth: 940,
     minHeight: 620,
     backgroundColor: '#0d0d0f',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
     title: 'Screen Share',
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',

@@ -5,14 +5,20 @@ import { getDatabase, ref, get, set, update, remove, onValue, onChildAdded,
   onDisconnect, push, serverTimestamp } from 'firebase/database';
 
 let auth, db;
+const ADMIN_EMAIL = 'ruhtraaas@gmail.com';
+const usage = { reads: 0, writes: 0, signals: 0, errors: 0, startedAt: Date.now() };
 const config = window.DISCORDIA_FIREBASE_CONFIG || {};
 const configured = Boolean(config.apiKey && config.projectId && config.databaseURL && config.appId);
 const uid = () => { if (!auth?.currentUser) throw new Error('Entre na sua conta Firebase.'); return auth.currentUser.uid; };
 const at = (path) => ref(db, path);
-const read = async (path) => (await get(at(path))).val();
-const write = (path, value) => set(at(path), value);
+const read = async (path) => { usage.reads += 1; return (await get(at(path))).val(); };
+const write = (path, value) => { usage.writes += 1; return set(at(path), value); };
 const code = () => crypto.randomUUID().replaceAll('-', '').slice(0, 10).toUpperCase();
 const user = () => ({ id: uid(), username: auth.currentUser.displayName || 'Integrante' });
+const localProfile = () => {
+  try { return JSON.parse(localStorage.getItem('screenshare-profile')) || {}; }
+  catch { return {}; }
+};
 
 async function initialize() {
   if (!configured) throw new Error('Configure client/firebase-config.js seguindo docs/FIREBASE.md.');
@@ -60,6 +66,35 @@ async function updateAccountProfile(name) {
   return user();
 }
 
+function isAdmin() {
+  return Boolean(auth?.currentUser?.email && auth.currentUser.email.toLowerCase() === ADMIN_EMAIL);
+}
+
+async function recordAppLog(level, message, context = '') {
+  try {
+    await initialize();
+    const entry = push(at('appLogs/' + uid()));
+    usage.writes += 1;
+    if (level === 'error') usage.errors += 1;
+    await set(entry, {
+      level: String(level || 'info').slice(0, 12),
+      message: String(message || '').slice(0, 500),
+      context: String(context || '').slice(0, 120),
+      version: '0.7.0',
+      createdAt: serverTimestamp()
+    });
+  } catch { /* Logging must never interrupt the app. */ }
+}
+
+async function readAdminLogs() {
+  await initialize();
+  if (!isAdmin()) throw new Error('Esta área é exclusiva da conta administradora.');
+  usage.reads += 1;
+  const data = (await get(at('appLogs'))).val() || {};
+  return Object.entries(data).flatMap(([userId, entries]) => Object.entries(entries || {}).map(([id, entry]) => ({ id, userId, ...entry })))
+    .sort((a, b) => Number(b.createdAt) - Number(a.createdAt)).slice(0, 100);
+}
+
 async function groups() {
   const ids = await read('userRooms/' + uid()) || {};
   const found = await Promise.all(Object.keys(ids).map(async (id) => {
@@ -90,6 +125,7 @@ async function request(path, options = {}) {
     const id = crypto.randomUUID(), inviteCode = code();
     const group = { name, ownerId: me, inviteCode, inviteExpiresAt: 0 };
     const username = user().username;
+    usage.writes += 4;
     await update(db, {
       ['rooms/' + id]: group,
       ['members/' + id + '/' + me]: { username, inviteCode },
@@ -105,6 +141,7 @@ async function request(path, options = {}) {
     if (!id) throw new Error('Convite inexistente ou revogado.');
     const group = await read('rooms/' + id);
     if (!group) throw new Error('Grupo não encontrado.');
+    usage.writes += 2;
     await update(db, {
       ['members/' + id + '/' + me]: { username: user().username, inviteCode },
       ['userRooms/' + me + '/' + id]: true
@@ -213,7 +250,15 @@ class InternetSocket extends EventTarget {
     };
     this.presencePath = 'presence/' + id + '/' + this.me + '/' + this.instance;
     await onDisconnect(at(this.presencePath)).remove();
-    await write(this.presencePath, { username: user().username, sharing: false, started: this.started });
+    const profile = localProfile();
+    await write(this.presencePath, {
+      username: user().username,
+      sharing: false,
+      started: this.started,
+      bio: String(profile.bio || '').slice(0, 80),
+      profileColor: String(profile.color || '').slice(0, 9),
+      profilePhoto: String(profile.photo || '').slice(0, 80000)
+    });
     if (this.readyState !== 1 || this.room !== id) return;
     this.roomListeners.push(onValue(at('rooms/' + id), (snapshot) => {
       if (!snapshot.exists()) { this.emit({ type: 'group-deleted', groupId: id }); this.leave(); }
@@ -255,10 +300,12 @@ class InternetSocket extends EventTarget {
     if (message.type === 'join-group') return this.join(message.groupId);
     if (!this.room || this.readyState !== 1) return;
     if (['share-started', 'share-stopped'].includes(message.type)) {
+      usage.writes += 1;
       return update(at(this.presencePath), { sharing: message.type === 'share-started', sourceName: String(message.sourceName || '').slice(0, 120),
         shareQuality: String(message.quality || '').slice(0, 50), sharingAudio: Boolean(message.audio), controlCapable: false });
     }
     if (!ALLOWED_MESSAGES.has(message.type)) return;
+    usage.signals += 1;
     const targets = message.type === 'annotation' ? [...this.known.keys()] : [message.targetId];
     await Promise.all(targets.filter((target) => target && target !== this.me && this.members[target]).map(async (target) => {
       const pending = push(at('signals/' + this.room + '/' + target));
@@ -282,6 +329,10 @@ const ALLOWED_MESSAGES = new Set(['watch-request', 'offer', 'answer', 'ice-candi
 window.DiscordiaFirebase = {
   configured, projectId: config.projectId,
   login, updateAccountProfile,
+  isAdmin,
+  usage: () => ({ ...usage }),
+  recordAppLog,
+  readAdminLogs,
   restore: async () => { await initialize(); return auth.currentUser ? user() : null; },
   logout: async () => { if (auth) await signOut(auth); },
   resetPassword: async (email) => { try { await initialize(); await sendPasswordResetEmail(auth, email.trim()); } catch (error) { throw friendly(error); } },

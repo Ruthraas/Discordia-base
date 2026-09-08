@@ -69,6 +69,9 @@
             "shareQuality": { ".validate": "newData.isString() && newData.val().length <= 50" },
             "sharingAudio": { ".validate": "newData.isBoolean()" },
             "controlCapable": { ".validate": "newData.val() === false" },
+            "bio": { ".validate": "newData.isString() && newData.val().length <= 80" },
+            "profileColor": { ".validate": "newData.isString() && newData.val().length <= 9" },
+            "profilePhoto": { ".validate": "newData.isString() && newData.val().length <= 80000" },
             "$other": { ".validate": false }
           }
         }
@@ -88,6 +91,21 @@
             "createdAt": { ".validate": "newData.isNumber() && newData.val() >= now - 30000 && newData.val() <= now + 1000" },
             "$other": { ".validate": false }
           }
+        }
+      }
+    },
+    "appLogs": {
+      ".read": "auth != null && auth.token.email === 'ruhtraaas@gmail.com'",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        "$log": {
+          ".validate": "newData.hasChildren(['level', 'message', 'context', 'version', 'createdAt'])",
+          "level": { ".validate": "newData.isString() && newData.val().length <= 12" },
+          "message": { ".validate": "newData.isString() && newData.val().length <= 500" },
+          "context": { ".validate": "newData.isString() && newData.val().length <= 120" },
+          "version": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "createdAt": { ".validate": "newData.isNumber() && newData.val() <= now + 1000" },
+          "$other": { ".validate": false }
         }
       }
     }

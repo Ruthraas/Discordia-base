@@ -383,6 +383,29 @@ input[type="range"] { height: 29px; padding: 0; border: 0; accent-color: var(--a
   .auth-panel { width: min(100%, 500px); margin: auto; }
 }
 
+/* Entrada central; personalização completa fica dentro do aplicativo. */
+.auth-layout { max-width: 560px; grid-template-columns: minmax(0, 470px); justify-content: center; gap: 0; }
+.auth-intro, .login-theme-panel { display: none !important; }
+.auth-panel { width: 100%; }
+.settings-modal-card, .admin-modal-card { max-height: 88vh; overflow: auto; }
+.profile-settings-section { display: grid; gap: 4px; margin: 20px 0; }
+.profile-settings-section > label { margin: 10px 0 5px; color: var(--muted); font-size: .72rem; font-weight: 800; letter-spacing: .12em; }
+.profile-photo-row { display: flex; align-items: center; gap: 14px; margin-bottom: 6px; }
+.profile-photo-preview { display: grid; width: 62px; height: 62px; place-items: center; overflow: hidden; border: 1px solid rgba(var(--accent-rgb), .4); border-radius: 50%; background: var(--panel); color: var(--accent); background-position: center; background-size: cover; font-weight: 850; }
+.profile-photo-button { display: grid; place-items: center; }
+#profile-photo { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.settings-divider { height: 1px; margin: 24px 0 4px; background: var(--line); }
+.usage-card { margin: 20px 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.usage-card > div:first-child { display: flex; justify-content: space-between; gap: 12px; }
+.usage-card span, .usage-card small { color: var(--muted); font-size: .75rem; }
+.usage-track { height: 8px; margin: 13px 0 9px; overflow: hidden; border-radius: 99px; background: rgba(255,255,255,.08); }
+.usage-track i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease; }
+.admin-log-list { display: grid; gap: 8px; max-height: 220px; margin-top: 12px; overflow: auto; }
+.admin-log-entry { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.02); }
+.admin-log-entry strong, .admin-log-entry span { display: block; }
+.admin-log-entry strong { font-size: .78rem; }
+.admin-log-entry span { margin-top: 4px; color: var(--muted); font-size: .7rem; }
+
 @keyframes breathe { 50% { opacity: .6; transform: scale(.94); } }
 @keyframes blink { 50% { opacity: .25; } }
 @keyframes float { 50% { transform: translateY(-4px); } }
@@ -719,3 +742,10 @@ form label, .grain-setting, .settings-footer, .connection-mode small { color: #b
   .header-actions .profile-copy { display: none; }
   .profile-card.compact { min-width: 0; }
 }
+
+/* Aplicação final do tema escolhido pelo usuário. */
+.auth-panel, .modal-card, .people-panel, .usage-card { background: color-mix(in srgb, var(--panel) 94%, transparent); border-radius: var(--radius); }
+.spaces-header, .main-panel, .share-bar, .broadcast-settings, .source-footer { background: color-mix(in srgb, var(--panel) 70%, var(--base)); }
+.secondary, .quiet-button, .update-button, .connection-pill, .view-button, .header-icon-button,
+.group-item.active, .quality-option, .diagnostic-grid div { background: color-mix(in srgb, var(--panel) 88%, var(--base)); }
+.stage-card, .source-card, input, select { border-radius: max(5px, calc(var(--radius) - 2px)); }

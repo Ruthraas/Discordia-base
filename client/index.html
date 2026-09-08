@@ -17,14 +17,14 @@
         <p class="splash-name">SCREEN SHARE</p>
         <p class="splash-phrase">Seu grupo. Sua tela. Só vocês.</p>
       </div>
-      <span class="splash-version">SCREEN SHARE / 0.6.2</span>
+      <span class="splash-version">SCREEN SHARE / 0.7</span>
     </section>
 
     <section id="auth-view" class="auth-view hidden">
       <header class="auth-header window-drag">
         <div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span>SCREEN SHARE</span></div>
         <div class="auth-header-actions">
-          <button class="update-button" data-update-action type="button">VERSÃO 0.6.2</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.7.0</button>
           <div class="network-pill"><i></i> ACESSO ONLINE</div>
         </div>
       </header>
@@ -39,7 +39,7 @@
           </div>
         </section>
 
-        <aside class="login-theme-panel" aria-label="Personalização rápida">
+        <aside class="login-theme-panel hidden" aria-label="Personalização rápida">
           <div class="login-theme-heading">
             <p class="eyebrow">ATMOSFERA</p>
             <h2>Deixe a tela com a sua cara.</h2>
@@ -144,8 +144,9 @@
         </div>
         <div class="header-actions">
           <button id="connection-status" class="connection-pill" type="button" title="Estado da conexão"><i></i><span>CONECTANDO</span></button>
-          <button class="update-button" data-update-action type="button">VERSÃO 0.6.2</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.7.0</button>
           <button id="diagnostics-button" class="header-icon-button" type="button" title="Diagnóstico de conexão" aria-label="Diagnóstico de conexão">⌁</button>
+          <button id="admin-button" class="header-icon-button hidden" type="button" title="Painel de acompanhamento" aria-label="Painel de acompanhamento">◎</button>
           <button id="settings-button" class="header-icon-button" type="button" title="Personalizar aparência" aria-label="Personalizar aparência">✦</button>
           <button id="compact-sidebar-button" class="header-icon-button" type="button" title="Recolher barra de espaços" aria-label="Recolher barra de espaços">◧</button>
           <div class="profile-card compact">
@@ -170,7 +171,7 @@
 
       <main class="main-panel">
         <div id="empty-state" class="empty-state">
-          <div class="empty-orbit"><span>D</span><i></i><i></i><i></i></div>
+          <div class="empty-orbit"><span>S</span><i></i><i></i><i></i></div>
           <p class="eyebrow">SEU ESTÚDIO PARTICULAR</p>
           <h2>Junte a galera.<br /><span>Mostre o que importa.</span></h2>
           <p>Crie um espaço privado ou entre com o convite de um amigo.</p>
@@ -330,31 +331,14 @@
       <div class="modal-card settings-modal-card">
         <button class="modal-close" data-close-modal="settings-modal" type="button">×</button>
         <p class="eyebrow">SEU SCREEN SHARE</p>
-        <h2>Atmosfera visual.</h2>
-        <p class="muted">Ajuste a identidade do aplicativo. As mudanças ficam salvas neste computador.</p>
-        <div class="appearance-preview"><span class="preview-orb">D</span><div><i></i><i></i><i></i></div></div>
-        <div class="color-settings">
-          <label>DESTAQUE <span><input id="accent-color" type="color" value="#9ec9ac" /><b id="accent-value">#9EC9AC</b></span></label>
-          <label>FUNDO <span><input id="base-color" type="color" value="#0d0d0f" /><b id="base-value">#0D0D0F</b></span></label>
-        </div>
-        <label class="grain-setting" for="grain-intensity"><span><strong>GRANULAÇÃO</strong><b id="grain-value">18%</b></span><input id="grain-intensity" type="range" min="0" max="70" value="18" /></label>
-        <label class="grain-setting" for="text-scale"><span><strong>TAMANHO DO TEXTO</strong><b id="text-scale-value">100%</b></span><input id="text-scale" type="range" min="100" max="140" step="10" value="100" /></label>
-        <label class="audio-setting notification-setting" for="desktop-notifications">
-          <span class="setting-icon">•</span><span><strong>Notificações discretas</strong><small>Avisar quando alguém começar a transmitir</small></span>
-          <input id="desktop-notifications" type="checkbox" /><i class="toggle"></i>
-        </label>
-        <div class="shortcut-guide"><strong>ATALHOS GLOBAIS</strong><span>Ctrl + Shift + S · transmitir</span><span>Ctrl + Shift + M · silenciar</span><span>Ctrl + Shift + D · diagnóstico</span><span>Ctrl + Shift + X · encerrar permissões</span></div>
-        <footer class="settings-footer"><button id="reset-theme-button" class="quiet-button" type="button">RESTAURAR</button><button class="primary" data-close-modal="settings-modal" type="button">PRONTO</button></footer>
-      </div>
-    </div>
-
-    <div id="profile-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
-      <div class="modal-card compact-modal">
-        <button class="modal-close" data-close-modal="profile-modal" type="button">×</button>
-        <p class="eyebrow">SEU PERFIL</p>
-        <h2>Como você aparece.</h2>
-        <p class="muted">Deixe um nome e uma mensagem curta para seus amigos.</p>
-        <form id="profile-form" class="modal-section">
+        <h2>Perfil e aparência.</h2>
+        <p class="muted">Escolha como você aparece e deixe todo o aplicativo com a sua cara.</p>
+        <form id="profile-form" class="profile-settings-section">
+          <div class="profile-photo-row">
+            <span id="profile-photo-preview" class="profile-photo-preview">S</span>
+            <label class="quiet-button profile-photo-button" for="profile-photo">ESCOLHER FOTO</label>
+            <input id="profile-photo" type="file" accept="image/png,image/jpeg,image/webp" />
+          </div>
           <label for="profile-display-name">NOME</label>
           <input id="profile-display-name" minlength="3" maxlength="24" required />
           <label for="profile-bio">SOBRE VOCÊ</label>
@@ -364,6 +348,27 @@
           <button class="primary full" type="submit">SALVAR PERFIL</button>
           <p id="profile-error" class="form-error" aria-live="polite"></p>
         </form>
+        <div class="settings-divider"></div>
+        <div class="appearance-preview"><span class="preview-orb">S</span><div><i></i><i></i><i></i></div></div>
+        <div class="color-settings">
+          <label>DESTAQUE <span><input id="accent-color" type="color" value="#9ec9ac" /><b id="accent-value">#9EC9AC</b></span></label>
+          <label>FUNDO <span><input id="base-color" type="color" value="#0d0d0f" /><b id="base-value">#0D0D0F</b></span></label>
+          <label>PAINÉIS <span><input id="panel-color" type="color" value="#17191d" /><b id="panel-value">#17191D</b></span></label>
+          <label>TEXTO <span><input id="text-color" type="color" value="#f5f7f2" /><b id="text-value">#F5F7F2</b></span></label>
+        </div>
+        <label class="grain-setting" for="grain-intensity"><span><strong>RUÍDO VISUAL</strong><b id="grain-value">18%</b></span><input id="grain-intensity" type="range" min="0" max="100" value="18" /></label>
+        <label class="grain-setting" for="text-scale"><span><strong>TAMANHO DO TEXTO</strong><b id="text-scale-value">100%</b></span><input id="text-scale" type="range" min="100" max="140" step="10" value="100" /></label>
+        <label class="grain-setting" for="corner-radius"><span><strong>CURVAS DOS PAINÉIS</strong><b id="corner-radius-value">12px</b></span><input id="corner-radius" type="range" min="4" max="28" value="12" /></label>
+        <label class="audio-setting notification-setting" for="desktop-notifications">
+          <span class="setting-icon">•</span><span><strong>Notificações discretas</strong><small>Avisar quando alguém começar a transmitir</small></span>
+          <input id="desktop-notifications" type="checkbox" /><i class="toggle"></i>
+        </label>
+        <label class="audio-setting notification-setting" for="interface-sounds">
+          <span class="setting-icon">♪</span><span><strong>Sons do aplicativo</strong><small>Avisar ao iniciar, encerrar e receber uma transmissão</small></span>
+          <input id="interface-sounds" type="checkbox" checked /><i class="toggle"></i>
+        </label>
+        <div class="shortcut-guide"><strong>ATALHOS GLOBAIS</strong><span>Ctrl + Shift + S · transmitir</span><span>Ctrl + Shift + M · silenciar</span><span>Ctrl + Shift + D · diagnóstico</span><span>Ctrl + Shift + X · encerrar permissões</span></div>
+        <footer class="settings-footer"><button id="reset-theme-button" class="quiet-button" type="button">RESTAURAR</button><button class="primary" data-close-modal="settings-modal" type="button">PRONTO</button></footer>
       </div>
     </div>
 
@@ -382,6 +387,29 @@
         <p id="diagnostic-summary" class="diagnostic-summary">Clique em testar para medir sua conexão.</p>
         <pre id="diagnostic-details" class="diagnostic-details"></pre>
         <footer class="settings-footer"><button id="export-diagnostics-button" class="quiet-button" type="button">EXPORTAR</button><button id="run-diagnostics-button" class="primary" type="button">TESTAR AGORA</button></footer>
+      </div>
+    </div>
+
+    <div id="admin-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+      <div class="modal-card admin-modal-card">
+        <button class="modal-close" data-close-modal="admin-modal" type="button">×</button>
+        <p class="eyebrow">ACOMPANHAMENTO</p>
+        <h2>Saúde do Screen Share.</h2>
+        <p class="muted">Estimativa das operações realizadas pelo aplicativo. O consumo oficial continua disponível no console do serviço.</p>
+        <div class="usage-card">
+          <div><strong>Uso estimado nesta sessão</strong><span id="admin-usage-label">0 operações</span></div>
+          <div class="usage-track"><i id="admin-usage-progress"></i></div>
+          <small>Leituras, gravações e sinais enviados por este computador.</small>
+        </div>
+        <div class="diagnostic-grid admin-stats">
+          <div><span>LEITURAS</span><strong id="admin-reads">0</strong></div>
+          <div><span>GRAVAÇÕES</span><strong id="admin-writes">0</strong></div>
+          <div><span>SINAIS</span><strong id="admin-signals">0</strong></div>
+          <div><span>ERROS</span><strong id="admin-errors">0</strong></div>
+        </div>
+        <div class="section-heading"><div><strong>Atividade e erros recentes</strong><span>Sem senhas, imagens ou conteúdo das telas.</span></div></div>
+        <div id="admin-log-list" class="admin-log-list"><p class="muted">Nenhum erro registrado nesta sessão.</p></div>
+        <footer class="settings-footer"><button id="clear-local-logs" class="quiet-button" type="button">LIMPAR LOGS LOCAIS</button><button id="refresh-admin-button" class="primary" type="button">ATUALIZAR</button></footer>
       </div>
     </div>
 
