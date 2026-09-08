@@ -1,0 +1,34 @@
+/* Visual layer: restrained surfaces, readable controls and small-window layout. */
+body { background: var(--base); }
+.auth-view, .auth-panel, .modal-card, .people-panel, .stage-card,
+.source-card, .usage-card { box-shadow: none; }
+.auth-view::before, .splash-view::before { display: none; }
+.auth-panel, .modal-card, .people-panel, .usage-card { border-radius: min(var(--radius), 8px); }
+.primary, .secondary, .quiet-button, .danger-button, .broadcast-button,
+.view-button, .watch-button, .header-icon-button, .connection-pill,
+.group-item, .group-item.active, .source-card, .quality-option, input, select {
+  border-radius: min(var(--radius), 6px);
+  box-shadow: none;
+}
+.primary, .secondary, .quiet-button, .danger-button, .broadcast-button,
+.watch-button, .new-space-button { min-height: 36px; font-weight: 600; letter-spacing: 0; }
+.brand, .eyebrow, .spaces-label, .section-heading span { letter-spacing: .06em; }
+.connection-pill { background: transparent; border-color: var(--line); font-size: .75rem; }
+.modal-card { width: min(560px, calc(100vw - 32px)); }
+.group-item { border: 1px solid transparent; }
+.group-item.active { border-color: var(--line-bright); }
+.room-heading h1 { font-weight: 600; }
+.participant { border-radius: 4px; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 3px;
+}
+@media (max-width: 900px) {
+  .studio-layout { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .people-panel { max-height: 220px; }
+  .room-heading { min-width: 0; }
+  .share-bar { padding: 12px; }
+  .diagnostic-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

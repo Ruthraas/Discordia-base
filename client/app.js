@@ -7,7 +7,7 @@ const QUALITY_PRESETS = {
   balanced: { label: 'Nítida · 1080p 30', badge: '1080P', description: 'Texto nítido · até 10 Mbps por espectador', width: 1920, height: 1080, fps: 30, bitrate: 10_000_000, degradation: 'maintain-resolution' },
   max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Até 18 Mbps por espectador; depende da fonte, rede e PC', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' }
 };
-const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', panel: '#17191d', text: '#f5f7f2', grain: 24, radius: 12 };
+const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', panel: '#17191d', text: '#f5f7f2', grain: 0, radius: 6 };
 const DEFAULT_ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
@@ -215,7 +215,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.7.8' }
+  updateStatus: { state: 'idle', currentVersion: '0.7.9' }
 };
 
 function showAuthCredentials(mode) {
@@ -958,7 +958,12 @@ function connectSocket() {
   const socket = state.internet ? window.DiscordiaFirebase.connect() : new WebSocket(websocketUrl);
   state.socket = socket;
   const connectionTimeout = setTimeout(() => {
-    if (socket.readyState !== WebSocket.OPEN) reconnect();
+    if (socket.readyState === WebSocket.OPEN || socket !== state.socket) return;
+    if (state.internet) {
+      updateConnectionStatus('reconnecting', 'TEMPO REAL INDISPONÍVEL');
+      return; // The Firebase SDK owns reconnection; keep its listeners alive.
+    }
+    reconnect();
   }, state.internet ? 12_000 : 4_000);
   let lastResponse = Date.now(), lastTick = Date.now();
   const heartbeat = setInterval(() => {
@@ -966,7 +971,7 @@ function connectSocket() {
     if (now - lastTick > 12_000) lastResponse = now; // Windows resumed from sleep.
     lastTick = now;
     if (socket !== state.socket || socket.readyState !== WebSocket.OPEN) return;
-    if (now - lastResponse > 12_000) { reconnect(); return; }
+    if (!state.internet && now - lastResponse > 12_000) { reconnect(); return; }
     socket.send(JSON.stringify({ type: 'ping' }));
   }, 3_000);
 
@@ -1025,7 +1030,7 @@ function connectSocket() {
   socket.addEventListener('close', reconnect);
 
   socket.addEventListener('error', () => {
-    if (socket === state.socket) updateConnectionStatus('reconnecting', 'RECONECTANDO AO HOST');
+    if (socket === state.socket) updateConnectionStatus('reconnecting', state.internet ? 'TEMPO REAL INDISPONÍVEL' : 'RECONECTANDO AO HOST');
   });
 
   socket.addEventListener('offline', () => {
