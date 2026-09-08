@@ -251,14 +251,23 @@ class InternetSocket extends EventTarget {
     this.presencePath = 'presence/' + id + '/' + this.me + '/' + this.instance;
     await onDisconnect(at(this.presencePath)).remove();
     const profile = localProfile();
-    await write(this.presencePath, {
+    const basicPresence = {
       username: user().username,
       sharing: false,
-      started: this.started,
-      bio: String(profile.bio || '').slice(0, 80),
-      profileColor: String(profile.color || '').slice(0, 9),
-      profilePhoto: String(profile.photo || '').slice(0, 80000)
-    });
+      started: this.started
+    };
+    try {
+      await write(this.presencePath, {
+        ...basicPresence,
+        bio: String(profile.bio || '').slice(0, 80),
+        profileColor: String(profile.color || '').slice(0, 9),
+        profilePhoto: String(profile.photo || '').slice(0, 80000)
+      });
+    } catch (error) {
+      // Keep group entry working while an installation still uses the rules
+      // from releases prior to profile customization.
+      await write(this.presencePath, basicPresence);
+    }
     if (this.readyState !== 1 || this.room !== id) return;
     this.roomListeners.push(onValue(at('rooms/' + id), (snapshot) => {
       if (!snapshot.exists()) { this.emit({ type: 'group-deleted', groupId: id }); this.leave(); }
