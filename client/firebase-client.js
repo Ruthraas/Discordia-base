@@ -26,6 +26,68 @@ const localProfile = () => {
   try { return JSON.parse(localStorage.getItem('screenshare-profile')) || {}; }
   catch { return {}; }
 };
+const databaseRestUrl = () => String(config.databaseURL || '').replace(/\/$/, '');
+
+async function restDatabase(path, options = {}) {
+  const token = await auth.currentUser.getIdToken();
+  const segments = String(path || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(`${databaseRestUrl()}/${segments}.json`, {
+      ...options,
+      signal: controller.signal,
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const error = new Error(typeof data === 'string' ? data : data?.error || `Erro ${response.status}`);
+      error.code = response.status === 401 || response.status === 403 ? 'PERMISSION_DENIED' : 'database/unavailable';
+      throw error;
+    }
+    return data;
+  } catch (error) {
+    if (error.name === 'AbortError') error.code = 'database/unavailable';
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+
+const restRead = async (path) => { usage.reads += 1; return restDatabase(path); };
+const restUpdate = async (values) => {
+  usage.writes += Object.keys(values).length;
+  await restDatabase('', { method: 'PATCH', body: JSON.stringify(values) });
+};
+
+async function requestGroupOverRest(path, options) {
+  const me = uid();
+  const body = options.body ? JSON.parse(options.body) : {};
+  if (path === '/api/groups') {
+    const name = String(body.name || '').trim();
+    if (name.length < 2 || name.length > 40) throw new Error('Use um nome de grupo de 2 a 40 caracteres.');
+    const id = crypto.randomUUID(), inviteCode = code();
+    const group = { name, ownerId: me, inviteCode, inviteExpiresAt: 0 };
+    await restUpdate({
+      ['rooms/' + id]: group,
+      ['members/' + id + '/' + me]: { username: user().username, inviteCode },
+      ['userRooms/' + me + '/' + id]: true,
+      ['invites/' + inviteCode]: id
+    });
+    return { group: { ...group, id, adminIds: [] } };
+  }
+  const inviteCode = window.DiscordiaAdvanced.normalizeInviteCode(body.inviteCode);
+  if (!inviteCode) throw new Error('Código de convite inválido.');
+  const id = await restRead('invites/' + inviteCode);
+  if (!id) throw new Error('Convite inexistente ou revogado.');
+  const [group] = await Promise.all([
+    restRead('rooms/' + id),
+    restUpdate({
+      ['members/' + id + '/' + me]: { username: user().username, inviteCode },
+      ['userRooms/' + me + '/' + id]: true
+    })
+  ]);
+  if (!group) throw new Error('Grupo não encontrado.');
+  return { group: { ...group, id, adminIds: [] } };
+}
 
 function publishConnectionState(connected) {
   databaseConnected = connected;
@@ -128,7 +190,7 @@ async function recordAppLog(level, message, context = '') {
       level: String(level || 'info').slice(0, 12),
       message: String(message || '').slice(0, 500),
       context: String(context || '').slice(0, 120),
-      version: '0.7.2',
+      version: '0.7.3',
       createdAt: serverTimestamp()
     });
   } catch { /* Logging must never interrupt the app. */ }
@@ -154,8 +216,12 @@ async function groups() {
 
 async function request(path, options = {}) {
   await initialize();
+  const method = options.method || 'GET';
+  if ((path === '/api/groups' && method === 'POST') || path === '/api/groups/join') {
+    return requestGroupOverRest(path, options);
+  }
   await waitForDatabaseConnection();
-  const me = uid(), method = options.method || 'GET';
+  const me = uid();
   const body = options.body ? JSON.parse(options.body) : {};
   if (path === '/api/session') return {
     user: user(),
@@ -168,35 +234,6 @@ async function request(path, options = {}) {
     ]
   };
   if (path === '/api/groups' && method === 'GET') return { groups: await groups() };
-  if (path === '/api/groups' && method === 'POST') {
-    const name = String(body.name || '').trim();
-    if (name.length < 2 || name.length > 40) throw new Error('Use um nome de grupo de 2 a 40 caracteres.');
-    const id = crypto.randomUUID(), inviteCode = code();
-    const group = { name, ownerId: me, inviteCode, inviteExpiresAt: 0 };
-    const username = user().username;
-    await writeMany({
-      ['rooms/' + id]: group,
-      ['members/' + id + '/' + me]: { username, inviteCode },
-      ['userRooms/' + me + '/' + id]: true,
-      ['invites/' + inviteCode]: id
-    });
-    return { group: { ...group, id, adminIds: [] } };
-  }
-  if (path === '/api/groups/join') {
-    const inviteCode = window.DiscordiaAdvanced.normalizeInviteCode(body.inviteCode);
-    if (!inviteCode) throw new Error('Código de convite inválido.');
-    const id = await read('invites/' + inviteCode);
-    if (!id) throw new Error('Convite inexistente ou revogado.');
-    const [group] = await Promise.all([
-      read('rooms/' + id),
-      writeMany({
-        ['members/' + id + '/' + me]: { username: user().username, inviteCode },
-        ['userRooms/' + me + '/' + id]: true
-      })
-    ]);
-    if (!group) throw new Error('Grupo não encontrado.');
-    return { group: { ...group, id, adminIds: [] } };
-  }
   const match = path.match(/^\/api\/groups\/([^/]+)(?:\/(invite|members)(?:\/([^/]+))?)?$/);
   if (!match) throw new Error('Operação indisponível no modo Internet.');
   const [, id, action, target] = match;

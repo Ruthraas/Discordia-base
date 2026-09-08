@@ -214,7 +214,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.7.2' }
+  updateStatus: { state: 'idle', currentVersion: '0.7.3' }
 };
 
 function showAuthCredentials(mode) {
