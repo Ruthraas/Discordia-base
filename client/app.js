@@ -1062,34 +1062,81 @@ function traceWebrtc(role, remoteId, event, detail) {
   if (webrtcDebugEnabled()) console.info('[webrtc]', entry.role, entry.peer, entry.event, detail ?? '');
 }
 window.screenShareWebrtcTrace = () => state.webrtcTrace.slice();
-// Reads protocol / address kind / type out of an a=candidate SDP line:
+// Reads protocol / address / port / type from an a=candidate SDP line:
 // "candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type> ..."
+// Addresses here are the local LAN IP (host) or this machine's own public IP
+// (srflx) — kept in the clear on purpose: comparing the two host subnets tells
+// us whether the peers are even on the same segment.
 function describeCandidate(candidateSdp) {
-  const parts = /candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\S+)/i.exec(candidateSdp || '');
+  const parts = /candidate:\S+ \d+ (\S+) \d+ (\S+) (\d+) typ (\S+)/i.exec(candidateSdp || '');
   if (!parts) return { raw: String(candidateSdp || '').slice(0, 80) };
-  return { protocol: parts[1].toLowerCase(), type: parts[3], address: /\.local$/i.test(parts[2]) ? 'mdns' : 'ip' };
+  return { protocol: parts[1].toLowerCase(), type: parts[4], address: parts[2], port: Number(parts[3]) };
 }
-// Pulls the nominated candidate pair from getStats: local type -> remote type,
-// relay protocol when a TURN server is in play, and the measured RTT.
-async function describeSelectedPair(connection) {
+// Dumps every ICE candidate pair with the counters that separate "checks were
+// answered" from "checks went into a black hole": requestsSent vs
+// responsesReceived. All pairs stuck with responsesReceived === 0 ==> the STUN
+// connectivity checks are being dropped by a firewall or Wi-Fi client isolation.
+async function dumpCandidatePairs(connection) {
   try {
     const reports = await connection.getStats();
-    let pair = null;
-    reports.forEach((report) => {
-      if (report.type === 'candidate-pair' && (report.nominated || report.selected) && report.state === 'succeeded') pair = report;
+    const local = new Map(), remote = new Map(), pairs = [];
+    reports.forEach((r) => {
+      if (r.type === 'local-candidate') local.set(r.id, r);
+      if (r.type === 'remote-candidate') remote.set(r.id, r);
     });
-    if (!pair) return { route: 'sem par ICE nomeado', iceConnectionState: connection.iceConnectionState };
-    const local = reports.get(pair.localCandidateId) || {};
-    const remote = reports.get(pair.remoteCandidateId) || {};
-    return {
-      route: `${local.candidateType || '?'} -> ${remote.candidateType || '?'}`,
-      localProtocol: local.protocol || null,
-      relayProtocol: local.relayProtocol || null,
-      rttMs: pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
-      bytesSent: pair.bytesSent || 0,
-      bytesReceived: pair.bytesReceived || 0
-    };
+    reports.forEach((r) => {
+      if (r.type !== 'candidate-pair') return;
+      const l = local.get(r.localCandidateId) || {}, m = remote.get(r.remoteCandidateId) || {};
+      pairs.push({
+        state: r.state, nominated: Boolean(r.nominated),
+        local: `${l.candidateType || '?'}/${l.protocol || '?'} ${l.address || '?'}:${l.port || '?'}`,
+        remote: `${m.candidateType || '?'}/${m.protocol || '?'} ${m.address || '?'}:${m.port || '?'}`,
+        requestsSent: r.requestsSent || 0, responsesReceived: r.responsesReceived || 0,
+        requestsReceived: r.requestsReceived || 0, responsesSent: r.responsesSent || 0,
+        bytesSent: r.bytesSent || 0, bytesReceived: r.bytesReceived || 0,
+        rttMs: r.currentRoundTripTime != null ? Math.round(r.currentRoundTripTime * 1000) : null
+      });
+    });
+    return pairs;
   } catch { return null; }
+}
+async function describeSelectedPair(connection) {
+  const pairs = await dumpCandidatePairs(connection);
+  if (!pairs) return null;
+  const chosen = pairs.find((p) => p.nominated && p.state === 'succeeded') || pairs.find((p) => p.state === 'succeeded');
+  if (!chosen) {
+    const anyAnswered = pairs.some((p) => p.responsesReceived > 0);
+    return {
+      route: 'sem par ICE que funcione',
+      iceConnectionState: connection.iceConnectionState,
+      checksAnswered: anyAnswered,
+      verdict: anyAnswered ? 'par ainda negociando' : 'nenhuma checagem ICE respondida — firewall / isolamento de rede',
+      pairs
+    };
+  }
+  return {
+    route: `${chosen.local.split('/')[0]} -> ${chosen.remote.split('/')[0]}`,
+    rttMs: chosen.rttMs, bytesSent: chosen.bytesSent, bytesReceived: chosen.bytesReceived, pairs
+  };
+}
+// While any peer connection has not reached 'connected', sample the candidate
+// pairs every 2s into the trace, so an export taken after the fact still shows
+// why the checks never completed.
+let iceProbeTimer = null;
+function ensureIceProbe() {
+  if (iceProbeTimer) return;
+  iceProbeTimer = setInterval(async () => {
+    const conns = [...state.viewerConnections, ...state.publisherConnections]
+      .filter(([, c]) => c && !c.disposed && !['connected', 'completed', 'closed'].includes(c.connectionState));
+    if (!conns.length) { clearInterval(iceProbeTimer); iceProbeTimer = null; return; }
+    for (const [id, c] of conns) {
+      const pairs = await dumpCandidatePairs(c);
+      if (pairs) traceWebrtc(state.viewerConnections.has(id) ? 'viewer' : 'publisher', id, 'ice-probe', {
+        ice: c.iceConnectionState, pairs
+      });
+    }
+  }, 2000);
+  iceProbeTimer.unref?.();
 }
 // --------------------------------------------------------------------------
 
@@ -1108,6 +1155,7 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
   state.pendingIceCandidates.delete(candidateKey);
   state.pendingIceCandidates.delete(legacyKey);
   traceWebrtc(role, remoteId, 'peer-created', { negotiationId: negotiationId?.slice(0, 8), iceServers: state.iceServers.map((server) => server.urls) });
+  ensureIceProbe();
   connection.addEventListener('icecandidate', (event) => {
     if (event.candidate) {
       traceWebrtc(role, remoteId, 'local-candidate', describeCandidate(event.candidate.candidate));
@@ -2330,9 +2378,8 @@ async function runDiagnostics() {
   elements.diagnosticDetails.textContent = peers.length
     ? peers.map((peer) => {
         const pair = peer.selectedPair;
-        const route = pair ? `${pair.route}${pair.relayProtocol ? ' via relay ' + pair.relayProtocol : ''}` : 'sem rota';
-        const media = pair && (pair.bytesSent + pair.bytesReceived > 0);
-        return `${peer.role} · ${peer.iceConnectionState || '?'} · ${route} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'} · ${media ? 'mídia fluindo' : 'sem mídia'}`;
+        const verdict = pair?.verdict ? ` · ${pair.verdict}` : '';
+        return `${peer.role} · ICE ${peer.iceConnectionState || '?'} · ${pair?.route || 'sem rota'} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'}${verdict}`;
       }).join('\n')
     : 'Nenhuma transmissão ativa agora.';
   elements.runDiagnosticsButton.disabled = false;

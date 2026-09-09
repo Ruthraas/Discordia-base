@@ -18,9 +18,33 @@ não muda comportamento, só registra.
    gravado mesmo assim e sai na exportação.
 3. Um compartilha a tela, o outro clica em **Assistir**. Espere ~20 s mesmo se
    nada aparecer.
-4. Em cada PC: menu **Diagnóstico** (ou `Ctrl+Shift+D`) → **Exportar
+4. **Enquanto o tile ainda estiver em "Conectando ao palco…"** (não depois de
+   desistir), em cada PC: menu **Diagnóstico** (ou `Ctrl+Shift+D`) → **Exportar
    diagnóstico**. Salva um JSON.
 5. Mandem os **dois** JSON (o de quem transmite e o de quem assiste).
+
+Enquanto uma conexão não fecha, um amostrador grava os pares de candidatos ICE
+a cada 2 s no trace (evento `ice-probe`). O que importa em cada par:
+
+- `requestsSent > 0` e `responsesReceived === 0` em **todos** os pares →
+  as checagens ICE saem e **nada responde** → firewall ou isolamento de
+  clientes no Wi-Fi. **Não é** problema de TURN nem de código.
+- `state: "succeeded"` em algum par → a rota existe; o problema é adiante.
+
+### Teste de rede paralelo (decisivo)
+
+Nos 2 PCs, na mesma rede:
+
+```powershell
+ipconfig                 # anota o IPv4 de cada um
+ping <ip-do-outro-pc>    # do outro PC
+```
+
+- `ping` falha → bloqueio na rede (isolamento de AP ou firewall). WebRTC P2P
+  não tem chance; nem TURN resolve isso entre os dois na mesma LAN.
+- `ping` responde mas o vídeo não conecta → bloqueio específico de UDP
+  (firewall do `electron.exe`). Libere o app no Windows Defender Firewall
+  (perfil Rede privada) nos dois PCs e repita.
 
 No console também dá para ler o rastro a qualquer momento:
 
