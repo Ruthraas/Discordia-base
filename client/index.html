@@ -25,7 +25,7 @@
       <header class="auth-header window-drag">
         <div class="brand"><span class="brand-mark" aria-hidden="true">S</span><span>SCREEN SHARE</span></div>
         <div class="auth-header-actions">
-          <button class="update-button" data-update-action type="button">VERSÃO 0.7.9</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.7.10</button>
           <div class="network-pill"><i></i> ACESSO ONLINE</div>
         </div>
       </header>
@@ -138,23 +138,22 @@
     <section id="app-view" class="app-shell hidden">
       <header class="app-header window-drag">
         <div class="brand app-brand"><span class="brand-mark" aria-hidden="true">S</span><span>SCREEN SHARE</span><small>SCREEN STUDIO</small></div>
-        <div class="header-center">
-          <span class="header-line"></span>
-          <span>SEU ESPAÇO PRIVADO</span>
-          <span class="header-line"></span>
-        </div>
         <div class="header-actions">
           <button id="connection-status" class="connection-pill" type="button" title="Estado da conexão"><i></i><span>CONECTANDO</span></button>
-          <button class="update-button" data-update-action type="button">VERSÃO 0.7.9</button>
+          <button class="update-button" data-update-action type="button">VERSÃO 0.7.10</button>
           <button id="diagnostics-button" class="header-icon-button" type="button" title="Diagnóstico de conexão" aria-label="Diagnóstico de conexão">⌁</button>
           <button id="admin-button" class="header-icon-button hidden" type="button" title="Painel de acompanhamento" aria-label="Painel de acompanhamento">◎</button>
           <button id="settings-button" class="header-icon-button" type="button" title="Personalizar aparência" aria-label="Personalizar aparência">✦</button>
           <button id="compact-sidebar-button" class="header-icon-button" type="button" title="Recolher barra de espaços" aria-label="Recolher barra de espaços">◧</button>
-          <div class="profile-card compact">
+        </div>
+        <div class="profile-area">
+          <button id="profile-menu-button" class="profile-card compact" type="button" popovertarget="profile-menu" aria-label="Abrir opções do perfil">
             <span id="profile-avatar" class="avatar"></span>
-            <div class="profile-copy"><strong id="profile-name"></strong><span><i></i> ONLINE</span></div>
-            <button id="profile-settings-button" class="icon-button" title="Editar perfil" aria-label="Editar perfil">✎</button>
-            <button id="logout-button" class="icon-button logout-icon" title="Sair" aria-label="Sair">↗</button>
+            <span class="profile-copy"><strong id="profile-name"></strong><span><i></i> ONLINE</span></span>
+          </button>
+          <div id="profile-menu" class="profile-menu" popover aria-label="Opções do perfil">
+            <button id="profile-settings-button" type="button">Editar perfil</button>
+            <button id="logout-button" type="button">Sair da conta</button>
           </div>
         </div>
       </header>

@@ -27,6 +27,9 @@ jobs:
       - name: Testar servidor e permissões
         run: npm test
 
+      - name: Verificar vídeo e recuperação WebRTC entre dois clientes
+        run: npm run test:webrtc
+
       - name: Gerar instalador e metadados de atualização
         run: npm run dist
 

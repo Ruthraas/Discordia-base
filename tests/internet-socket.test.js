@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createInternetSocketClass } = require('../client/internet-socket.cjs');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-function fixture() {
+function fixture(overrides = {}) {
   let connection;
   const writes = [], disconnects = [];
   const Socket = createInternetSocketClass({
@@ -12,10 +12,27 @@ function fixture() {
     friendly: error => error, restUpdate: async () => {}, at: path => path,
     onDisconnect: path => ({ remove: async () => { disconnects.push(path); } }),
     localProfile: () => ({}), write: async (path, value) => { writes.push({ path, value }); },
-    usage: { signals: 0 }
+    usage: { signals: 0 }, ...overrides
   });
   return { socket: new Socket(), writes, disconnects, connected: value => connection(value) };
 }
+
+test('sinalização não espera snapshot de membros nem confirmação do candidato anterior', async () => {
+  const sent = [];
+  const f = fixture({
+    push: path => path,
+    set: (path, value) => { sent.push({ path, value }); return new Promise(() => {}); },
+    serverTimestamp: () => 1
+  });
+  await tick();
+  f.socket.room = 'g';
+  f.socket.members = {}; // Listener ainda não recebeu o snapshot.
+  f.socket.send(JSON.stringify({ type: 'watch-request', targetId: 'other' }));
+  f.socket.send(JSON.stringify({ type: 'ice-candidate', targetId: 'other', candidate: {} }));
+  await tick();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].path, 'signals/g/other');
+});
 
 test('reconexão regrava presença e rearma onDisconnect mantendo compartilhamento', async () => {
   const f = fixture();

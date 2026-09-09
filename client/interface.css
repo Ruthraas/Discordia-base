@@ -1,4 +1,16 @@
 /* Visual layer: restrained surfaces, readable controls and small-window layout. */
+.app-header { display: grid; grid-template-columns: minmax(140px, 1fr) auto minmax(140px, 1fr); gap: 12px; padding-right: 126px; }
+.app-header .header-actions { justify-content: center; margin: 0; min-width: 0; }
+.profile-area { justify-self: end; }
+#profile-menu-button { min-width: 0; border: 0; background: transparent; padding: 4px; margin: 0; }
+.profile-menu { position: fixed; inset: 54px 126px auto auto; margin: 0; width: 190px; padding: 6px; border: 1px solid var(--line-bright); border-radius: 6px; background: var(--panel); color: var(--text); }
+.profile-menu button { display: block; width: 100%; min-height: 38px; padding: 8px 12px; text-align: left; background: transparent; border: 0; border-radius: 4px; }
+.profile-menu button:hover { background: var(--panel-strong); }
+.profile-menu #logout-button { color: var(--danger); }
+@media (max-width: 1040px) {
+  .app-header { grid-template-columns: minmax(40px, 1fr) auto minmax(40px, 1fr); gap: 6px; }
+  .app-header .app-brand > span:not(.brand-mark), .app-header .profile-copy { display: none; }
+}
 body { background: var(--base); }
 .auth-view, .auth-panel, .modal-card, .people-panel, .stage-card,
 .source-card, .usage-card { box-shadow: none; }

@@ -184,6 +184,30 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(overflow, false);
   await window.webContents.executeJavaScript('setTextScale(100)');
+  const profileInteraction = await window.webContents.executeJavaScript(`(() => {
+    closeModal(elements.settingsModal);
+    const trigger = document.querySelector('#profile-menu-button');
+    const menu = document.querySelector('#profile-menu');
+    trigger.click();
+    const opened = menu.matches(':popover-open');
+    elements.profileSettingsButton.click();
+    const editing = !elements.settingsModal.classList.contains('hidden') && !menu.matches(':popover-open');
+    closeModal(elements.settingsModal);
+    let confirmations = 0, logouts = 0;
+    const oldConfirm = window.confirm, oldLogout = logout;
+    logout = () => { logouts++; };
+    trigger.click();
+    window.confirm = () => { confirmations++; return false; };
+    elements.logoutButton.click();
+    const canceled = logouts === 0;
+    window.confirm = () => { confirmations++; return true; };
+    elements.logoutButton.click();
+    window.confirm = oldConfirm; logout = oldLogout;
+    const actions = document.querySelector('.app-header .header-actions').getBoundingClientRect();
+    const profile = trigger.getBoundingClientRect();
+    return { opened, editing, canceled, confirmations, logouts, noOverlap: actions.right <= profile.left };
+  })()`);
+  assert.deepEqual(profileInteraction, { opened: true, editing: true, canceled: true, confirmations: 2, logouts: 1, noOverlap: true });
   const uiState = await window.webContents.executeJavaScript(`({
     splash: document.querySelector('#splash-view').className,
     auth: document.querySelector('#auth-view').className,

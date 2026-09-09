@@ -45,8 +45,16 @@ class InternetSocket extends EventTarget {
   }
   send(raw) {
     if (this.readyState !== 1) return;
-    if (JSON.parse(raw).type === 'ping') { this.emit({ type: 'pong' }); return; }
-    this.queue = this.queue.then(() => this.handle(JSON.parse(raw))).catch((error) => this.emit({ type: 'error', message: friendly(error).message }));
+    const message = JSON.parse(raw);
+    if (message.type === 'ping') { this.emit({ type: 'pong' }); return; }
+    const room = this.room;
+    const pending = this.queue.then(() => {
+      if (ALLOWED_MESSAGES.has(message.type) && room && this.room !== room) return;
+      return this.handle(message);
+    }).catch((error) => this.emit({ type: 'error', message: friendly(error).message }));
+    // Room/presence transitions are ordered. Independent ICE candidates must
+    // not each wait a full database round trip behind the previous candidate.
+    if (!ALLOWED_MESSAGES.has(message.type)) this.queue = pending;
   }
   async leave() {
     this.roomListeners.splice(0).forEach((stop) => stop());
@@ -155,7 +163,9 @@ class InternetSocket extends EventTarget {
     if (!ALLOWED_MESSAGES.has(message.type)) return;
     usage.signals += 1;
     const targets = message.type === 'annotation' ? [...this.known.keys()] : [message.targetId];
-    await Promise.all(targets.filter((target) => target && target !== this.me && this.members[target]).map(async (target) => {
+    // The server rules authorize membership. A not-yet-loaded local snapshot
+    // must not silently discard a watch request or offer.
+    await Promise.all(targets.filter((target) => target && target !== this.me).map(async (target) => {
       const pending = push(at('signals/' + this.room + '/' + target));
       await set(pending, { senderId: this.me, payload: JSON.stringify(message), createdAt: serverTimestamp() });
       // A recipient removes immediately; this bounds leftovers if it goes away.

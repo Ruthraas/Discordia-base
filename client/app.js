@@ -215,7 +215,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.7.9' }
+  updateStatus: { state: 'idle', currentVersion: '0.7.10' }
 };
 
 function showAuthCredentials(mode) {
@@ -1210,11 +1210,12 @@ async function handleSocketMessage(message) {
   if (message.type === 'ice-candidate') {
     const role = message.role === 'viewer' ? 'publisher' : 'viewer';
     const connection = (role === 'viewer' ? state.viewerConnections : state.publisherConnections).get(message.senderId);
-    const key = message.senderId + ':' + role;
-    if (!connection) {
+    const key = message.senderId + ':' + role + ':' + (message.connectionId || 'legacy');
+    if (!connection || (message.connectionId && connection.negotiationId !== message.connectionId)) {
       const queued = state.pendingIceCandidates.get(key) || [];
       queued.push(message.candidate);
-      state.pendingIceCandidates.set(key, queued.slice(-20));
+      state.pendingIceCandidates.set(key, queued.slice(-64));
+      if (state.pendingIceCandidates.size > 128) state.pendingIceCandidates.delete(state.pendingIceCandidates.keys().next().value);
       return;
     }
     if (connection.remoteDescription) await connection.addIceCandidate(message.candidate).catch(() => {});
@@ -1247,16 +1248,20 @@ async function handleSocketMessage(message) {
   if (message.type === 'error') showToast(message.message);
 }
 
-function makePeerConnection(remoteId, role) {
+function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID()) {
   const connection = new RTCPeerConnection({
     iceServers: state.iceServers,
     bundlePolicy: 'max-bundle',
     iceCandidatePoolSize: 4
   });
-  connection.queuedCandidates = state.pendingIceCandidates.get(remoteId + ':' + role) || [];
-  state.pendingIceCandidates.delete(remoteId + ':' + role);
+  connection.negotiationId = negotiationId;
+  const candidateKey = remoteId + ':' + role + ':' + (negotiationId || 'legacy');
+  const legacyKey = remoteId + ':' + role + ':legacy';
+  connection.queuedCandidates = state.pendingIceCandidates.get(candidateKey) || state.pendingIceCandidates.get(legacyKey) || [];
+  state.pendingIceCandidates.delete(candidateKey);
+  state.pendingIceCandidates.delete(legacyKey);
   connection.addEventListener('icecandidate', (event) => {
-    if (event.candidate) sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate, role });
+    if (event.candidate) sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate, role, connectionId: connection.negotiationId });
   });
   connection.addEventListener('connectionstatechange', () => {
     if (connection.connectionState === 'connected') {
@@ -1318,9 +1323,9 @@ async function createPublisherConnection(viewerId, replace = false) {
   }
   closeConnection(state.publisherConnections, viewerId);
   const connection = makePeerConnection(viewerId, 'publisher');
-  connection.negotiationId = crypto.randomUUID();
   connection.negotiating = true;
   state.publisherConnections.set(viewerId, connection);
+  try {
   for (const track of state.localStream.getTracks()) {
     const sender = connection.addTrack(track, state.localStream);
     if (track.kind === 'video') await applySenderQuality(sender).catch(() => {});
@@ -1329,8 +1334,8 @@ async function createPublisherConnection(viewerId, replace = false) {
   const offer = await connection.createOffer();
   if (state.publisherConnections.get(viewerId) !== connection) return;
   await connection.setLocalDescription(offer);
-  connection.negotiating = false;
   sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
+  } finally { connection.negotiating = false; }
 }
 
 async function applySenderQuality(sender, adaptiveTier = null) {
@@ -1351,10 +1356,10 @@ async function acceptOffer(broadcasterId, description, connectionId) {
   let connection = state.viewerConnections.get(broadcasterId);
   if (!connection || connection.connectionState === 'closed' || connection.negotiationId !== connectionId) {
     closeConnection(state.viewerConnections, broadcasterId);
-    connection = makePeerConnection(broadcasterId, 'viewer');
-    connection.negotiationId = connectionId;
+    connection = makePeerConnection(broadcasterId, 'viewer', connectionId);
     connection.addEventListener('track', (event) => {
-      connection.remoteStream = event.streams[0];
+      connection.remoteStream ||= event.streams[0] || new MediaStream();
+      if (!connection.remoteStream.getTracks().includes(event.track)) connection.remoteStream.addTrack(event.track);
       renderStreamGrid();
     });
   }
@@ -1363,7 +1368,7 @@ async function acceptOffer(broadcasterId, description, connectionId) {
   // peer and roll back an in-flight local offer before applying the newest
   // remote description; otherwise Chromium rejects it with the m-lines order
   // error (a second offer is being applied to the previous negotiation).
-  connection.remoteOfferChain = (connection.remoteOfferChain || Promise.resolve()).then(async () => {
+  connection.remoteOfferChain = (connection.remoteOfferChain || Promise.resolve()).catch(() => {}).then(async () => {
     if (state.viewerConnections.get(broadcasterId) !== connection) return;
     if (connection.signalingState === 'closed') return;
     if (connection.signalingState !== 'stable') {
@@ -1380,7 +1385,11 @@ async function acceptOffer(broadcasterId, description, connectionId) {
     } catch (error) {
       // A stale offer can race a replacement connection. Recreate it on the
       // next watch request instead of leaving the viewer permanently stuck.
-      if (state.viewerConnections.get(broadcasterId) === connection && !String(error?.message || '').includes('m-lines')) throw error;
+      if (state.viewerConnections.get(broadcasterId) === connection) {
+        closeConnection(state.viewerConnections, broadcasterId);
+        sendSocket({ type: 'watch-request', targetId: broadcasterId });
+        throw error;
+      }
     }
   });
   await connection.remoteOfferChain;
@@ -1394,6 +1403,10 @@ async function flushIceCandidates(connection) {
 
 function watchParticipant(participant) {
   if (!participant.sharing || participant.id === state.user.id) return;
+  if (state.socket?.readyState !== WebSocket.OPEN) {
+    showToast('Aguarde a conexão em tempo real para assistir.');
+    return;
+  }
   if (state.watchingIds.has(participant.id)) {
     if (state.minimizedIds.has(participant.id) || (state.viewMode === 'focus' && state.focusedId !== participant.id)) {
       restoreStream(participant.id);
@@ -1412,15 +1425,38 @@ function watchParticipant(participant) {
   renderParticipants();
   renderStreamGrid();
   sendSocket({ type: 'watch-request', targetId: participant.id });
+  retryWatchRequest(participant.id);
+}
+
+const watchRequestTimers = new Map();
+function retryWatchRequest(id, attempt = 0) {
+  clearTimeout(watchRequestTimers.get(id));
+  const timer = setTimeout(() => {
+    if (watchRequestTimers.get(id) !== timer) return;
+    watchRequestTimers.delete(id);
+    if (!state.watchingIds.has(id) || state.streamStats.get(id)?.videoBytes > 0) return;
+    const peer = state.viewerConnections.get(id);
+    if ((!peer && attempt >= 4) || attempt >= 14) {
+      stopWatchingParticipant(id);
+      showToast(peer ? 'Nenhum vídeo recebido. Verifique a rede dos dois participantes; esta rota pode exigir TURN. Tente assistir novamente.' : 'A transmissão não respondeu. Clique em assistir para tentar novamente.');
+      return;
+    }
+    if (!peer) sendSocket({ type: 'watch-request', targetId: id });
+    retryWatchRequest(id, attempt + 1);
+  }, 3000);
+  watchRequestTimers.set(id, timer);
 }
 
 function stopWatchingParticipant(participantId, notify = true) {
+  clearTimeout(watchRequestTimers.get(participantId));
+  watchRequestTimers.delete(participantId);
+  state.streamStats.delete(participantId);
   if (notify) state.reconnectingWatchIds.delete(participantId);
   if (!state.watchingIds.has(participantId) && !state.viewerConnections.has(participantId)) return;
   if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId });
   state.watchingIds.delete(participantId);
   state.minimizedIds.delete(participantId);
-  state.pendingIceCandidates.delete(participantId);
+  for (const key of state.pendingIceCandidates.keys()) if (key.startsWith(participantId + ':')) state.pendingIceCandidates.delete(key);
   stopLocalRecording(participantId);
   state.annotationTargets.delete(participantId);
   state.annotationHistory.delete(participantId);
@@ -1432,6 +1468,9 @@ function stopWatchingParticipant(participantId, notify = true) {
 }
 
 function stopWatching(notify = true) {
+  for (const timer of watchRequestTimers.values()) clearTimeout(timer);
+  watchRequestTimers.clear();
+  state.streamStats.clear();
   state.reconnectingWatchIds.clear();
   for (const participantId of [...state.watchingIds]) {
     if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId });
@@ -1543,6 +1582,13 @@ function renderStreamGrid() {
       video.volume = audio.volume;
       video.muted = own || state.mutedAll || audio.muted || (!visibleIds.includes(participantId) && document.pictureInPictureElement !== video);
       if (!video.parentNode) tile.append(video);
+      if (video.paused) video.play().catch(() => {
+        // Autoplay with audio may require a second user gesture. Keep video
+        // visible and let the existing audio control enable sound explicitly.
+        video.muted = true;
+        audio.muted = true;
+        video.play().catch(() => {});
+      });
     } else tile.querySelector('video')?.remove();
     let collaborationLayer = tile.querySelector('canvas');
     if (!collaborationLayer) {
@@ -2187,6 +2233,7 @@ async function readPeerMetrics(connection) {
   const reports = await connection.getStats();
   const previous = connection.metricSamples || new Map();
   let availableBitrate = null, rtt = null, loss = null, bitrate = 0, fps = 0, width = 0, height = 0, qualityLimitationReason = null;
+  let videoBytes = 0, decodedFrames = 0, measured = false;
   reports.forEach((report) => {
     if (report.type === 'candidate-pair' && (report.nominated || report.selected) && report.state === 'succeeded') {
       availableBitrate = report.availableOutgoingBitrate ?? null;
@@ -2196,6 +2243,11 @@ async function readPeerMetrics(connection) {
       const old = previous.get(report.id);
       qualityLimitationReason = report.qualityLimitationReason ?? qualityLimitationReason;
       const bytes = report.bytesSent ?? report.bytesReceived ?? 0;
+      if (report.type === 'inbound-rtp') {
+        videoBytes += report.bytesReceived || 0;
+        decodedFrames += report.framesDecoded || 0;
+      }
+      if (report.type !== 'remote-inbound-rtp' && old && report.timestamp > old.timestamp) measured = true;
       if (report.type !== 'remote-inbound-rtp' && old && report.timestamp > old.timestamp && bytes >= old.bytes) bitrate += (bytes - old.bytes) * 8000 / (report.timestamp - old.timestamp);
       if (report.frameWidth) { width = report.frameWidth; height = report.frameHeight; fps = report.framesPerSecond || 0; }
       rtt = report.roundTripTime ?? rtt;
@@ -2209,7 +2261,15 @@ async function readPeerMetrics(connection) {
     }
   });
   connection.metricSamples = previous;
-  return { availableBitrate, rtt, loss, bitrate: Math.round(bitrate), fps, width, height, qualityLimitationReason };
+  return { availableBitrate, rtt, loss, bitrate: Math.round(bitrate), fps, width, height, qualityLimitationReason, videoBytes, decodedFrames, measured };
+}
+
+function formatStreamMetrics(metrics) {
+  if (!metrics.videoBytes) return 'Aguardando dados de vídeo';
+  const rate = !metrics.measured ? 'Medindo taxa' : metrics.bitrate < 100000
+    ? (metrics.bitrate / 1000).toFixed(1) + ' kbps' : (metrics.bitrate / 1000000).toFixed(2) + ' Mbps';
+  return (metrics.width ? metrics.width + '×' + metrics.height + ' · ' + metrics.fps + ' fps · ' : '') + rate +
+    (metrics.rtt !== null ? ' · ' + Math.round(metrics.rtt * 1000) + ' ms RTT' : '');
 }
 
 async function refreshStreamStats() {
@@ -2222,9 +2282,7 @@ async function refreshStreamStats() {
       state.streamStats.set(id, metrics);
       const tile = [...elements.streamGrid.children].find((item) => item.dataset.participantId === id);
       const label = tile?.querySelector('.stream-telemetry');
-      if (label) label.textContent = (metrics.width ? metrics.width + '×' + metrics.height + ' · ' + metrics.fps + ' fps · ' : '') +
-        (metrics.bitrate / 1_000_000).toFixed(1) + ' Mbps' +
-        (metrics.rtt !== null ? ' · ' + Math.round(metrics.rtt * 1000) + ' ms RTT' : '');
+      if (label) label.textContent = formatStreamMetrics(metrics);
     }
   } catch { /* The peer may close while a report is in flight. */ }
   finally { state.collectingStats = false; }
@@ -2575,6 +2633,7 @@ async function saveProfile(event) {
     if (state.activeGroup) {
       sendSocket({ type: 'leave' });
       sendSocket({ type: 'join-group', groupId: state.activeGroup.id });
+      if (state.localStream) sendSharePresence();
     }
     closeModal(elements.settingsModal);
     showToast('Perfil atualizado. Ele aparecerá assim na próxima entrada no grupo.');
@@ -2732,7 +2791,11 @@ elements.localIpButton.addEventListener('click', () => {
   elements.serverUrl.value = '127.0.0.1';
   elements.radminStatus.textContent = 'Modo local selecionado para desenvolvimento.';
 });
-elements.logoutButton.addEventListener('click', logout);
+elements.logoutButton.addEventListener('click', () => {
+  if (!window.confirm('Tem certeza de que deseja sair da sua conta? A transmissão será encerrada.')) return;
+  document.querySelector('#profile-menu').hidePopover();
+  logout();
+});
 elements.serverUrl.addEventListener('paste', (event) => {
   const text = event.clipboardData.getData('text');
   if (parseSmartInvite(text)) { event.preventDefault(); prepareSmartInvite(text); }
@@ -2773,7 +2836,10 @@ elements.layoutSize.addEventListener('change', () => {
   renderStreamGrid();
 });
 elements.settingsButton.addEventListener('click', openProfileSettings);
-elements.profileSettingsButton.addEventListener('click', openProfileSettings);
+elements.profileSettingsButton.addEventListener('click', () => {
+  document.querySelector('#profile-menu').hidePopover();
+  openProfileSettings();
+});
 elements.profileForm.addEventListener('submit', saveProfile);
 elements.adminButton.addEventListener('click', refreshAdminPanel);
 document.querySelector('#refresh-admin-button').addEventListener('click', refreshAdminPanel);
