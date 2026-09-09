@@ -192,6 +192,7 @@ const state = {
   localPreview: false,
   streamStats: new Map(),
   diagnostics: null,
+  webrtcTrace: [],
   adaptiveTimer: null,
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
@@ -953,6 +954,7 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'watch-request' && state.localStream) {
+    traceWebrtc('publisher', message.senderId, 'watch-request-in');
     await createPublisherConnection(message.senderId);
     return;
   }
@@ -963,12 +965,15 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'offer' && state.watchingIds.has(message.senderId)) {
+    traceWebrtc('viewer', message.senderId, 'offer-in', { sdpBytes: String(message.sdp?.sdp || '').length });
     await acceptOffer(message.senderId, message.sdp, message.connectionId);
     return;
   }
   if (message.type === 'answer') {
     const connection = state.publisherConnections.get(message.senderId);
-    if (connection && (!message.connectionId || message.connectionId === connection.negotiationId) && connection.signalingState === 'have-local-offer') {
+    const applied = Boolean(connection && (!message.connectionId || message.connectionId === connection.negotiationId) && connection.signalingState === 'have-local-offer');
+    traceWebrtc('publisher', message.senderId, 'answer-in', { applied, signalingState: connection?.signalingState || 'no-connection' });
+    if (applied) {
       await connection.setRemoteDescription(message.sdp);
       await flushIceCandidates(connection);
     }
@@ -979,17 +984,20 @@ async function handleSocketMessage(message) {
     const connection = (role === 'viewer' ? state.viewerConnections : state.publisherConnections).get(message.senderId);
     const key = message.senderId + ':' + role + ':' + (message.connectionId || 'legacy');
     if (!connection || (message.connectionId && connection.negotiationId !== message.connectionId)) {
+      traceWebrtc(role, message.senderId, 'remote-candidate-queued', describeCandidate(message.candidate?.candidate));
       const queued = state.pendingIceCandidates.get(key) || [];
       queued.push(message.candidate);
       state.pendingIceCandidates.set(key, queued.slice(-64));
       if (state.pendingIceCandidates.size > 128) state.pendingIceCandidates.delete(state.pendingIceCandidates.keys().next().value);
       return;
     }
-    if (connection.remoteDescription) await connection.addIceCandidate(message.candidate).catch(() => {});
+    traceWebrtc(role, message.senderId, 'remote-candidate', describeCandidate(message.candidate?.candidate));
+    if (connection.remoteDescription) await connection.addIceCandidate(message.candidate).catch((error) => traceWebrtc(role, message.senderId, 'remote-candidate-error', { message: String(error?.message || error).slice(0, 120) }));
     else connection.queuedCandidates.push(message.candidate);
     return;
   }
   if (message.type === 'watch-unavailable') {
+    traceWebrtc('viewer', message.senderId, 'watch-unavailable-in');
     const peer = state.viewerConnections.get(message.senderId);
     if (message.connectionId && peer && peer.negotiationId !== message.connectionId) return;
     if (state.watchingIds.has(message.senderId)) {
@@ -1037,6 +1045,54 @@ async function handleSocketMessage(message) {
   if (message.type === 'error') showToast(message.message);
 }
 
+// --- Diagnóstico WebRTC -----------------------------------------------------
+// Registra a máquina de estados do ICE e o par de candidatos efetivamente
+// escolhido, para separar "a rede bloqueia o P2P (precisa de TURN / hairpin do
+// roteador)" de um problema de sinalização ou de renderização. O rastro entra
+// no JSON de exportDiagnostics e fica em window.screenShareWebrtcTrace() para o
+// DevTools. Volume baixo: só espelha no console com o flag ligado.
+const webrtcDebugEnabled = () => {
+  try { return localStorage.getItem('screenshare-webrtc-debug') === 'true'; } catch { return false; }
+};
+function traceWebrtc(role, remoteId, event, detail) {
+  const entry = { at: new Date().toISOString(), ms: Math.round(performance.now()), role, peer: String(remoteId || '').slice(0, 8), event };
+  if (detail !== undefined) entry.detail = detail;
+  state.webrtcTrace.push(entry);
+  if (state.webrtcTrace.length > 500) state.webrtcTrace.splice(0, state.webrtcTrace.length - 500);
+  if (webrtcDebugEnabled()) console.info('[webrtc]', entry.role, entry.peer, entry.event, detail ?? '');
+}
+window.screenShareWebrtcTrace = () => state.webrtcTrace.slice();
+// Reads protocol / address kind / type out of an a=candidate SDP line:
+// "candidate:<foundation> <component> <protocol> <priority> <address> <port> typ <type> ..."
+function describeCandidate(candidateSdp) {
+  const parts = /candidate:\S+ \d+ (\S+) \d+ (\S+) \d+ typ (\S+)/i.exec(candidateSdp || '');
+  if (!parts) return { raw: String(candidateSdp || '').slice(0, 80) };
+  return { protocol: parts[1].toLowerCase(), type: parts[3], address: /\.local$/i.test(parts[2]) ? 'mdns' : 'ip' };
+}
+// Pulls the nominated candidate pair from getStats: local type -> remote type,
+// relay protocol when a TURN server is in play, and the measured RTT.
+async function describeSelectedPair(connection) {
+  try {
+    const reports = await connection.getStats();
+    let pair = null;
+    reports.forEach((report) => {
+      if (report.type === 'candidate-pair' && (report.nominated || report.selected) && report.state === 'succeeded') pair = report;
+    });
+    if (!pair) return { route: 'sem par ICE nomeado', iceConnectionState: connection.iceConnectionState };
+    const local = reports.get(pair.localCandidateId) || {};
+    const remote = reports.get(pair.remoteCandidateId) || {};
+    return {
+      route: `${local.candidateType || '?'} -> ${remote.candidateType || '?'}`,
+      localProtocol: local.protocol || null,
+      relayProtocol: local.relayProtocol || null,
+      rttMs: pair.currentRoundTripTime != null ? Math.round(pair.currentRoundTripTime * 1000) : null,
+      bytesSent: pair.bytesSent || 0,
+      bytesReceived: pair.bytesReceived || 0
+    };
+  } catch { return null; }
+}
+// --------------------------------------------------------------------------
+
 function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID()) {
   const connection = peerLifecycle.create(role + ':' + remoteId, () => new RTCPeerConnection({
     iceServers: state.iceServers,
@@ -1051,16 +1107,29 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
   connection.queuedCandidates = state.pendingIceCandidates.get(candidateKey) || state.pendingIceCandidates.get(legacyKey) || [];
   state.pendingIceCandidates.delete(candidateKey);
   state.pendingIceCandidates.delete(legacyKey);
+  traceWebrtc(role, remoteId, 'peer-created', { negotiationId: negotiationId?.slice(0, 8), iceServers: state.iceServers.map((server) => server.urls) });
   connection.addEventListener('icecandidate', (event) => {
-    if (event.candidate) sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate, role, connectionId: connection.negotiationId });
+    if (event.candidate) {
+      traceWebrtc(role, remoteId, 'local-candidate', describeCandidate(event.candidate.candidate));
+      sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate, role, connectionId: connection.negotiationId });
+    } else {
+      traceWebrtc(role, remoteId, 'local-gathering-done', { state: connection.iceGatheringState });
+    }
   }, listenerOptions);
+  for (const stateEvent of ['iceconnectionstatechange', 'icegatheringstatechange', 'signalingstatechange']) {
+    connection.addEventListener(stateEvent, () => traceWebrtc(role, remoteId, stateEvent, {
+      ice: connection.iceConnectionState, gathering: connection.iceGatheringState, signaling: connection.signalingState
+    }), listenerOptions);
+  }
   connection.addEventListener('connectionstatechange', () => {
     if (connection.disposed) return;
+    traceWebrtc(role, remoteId, 'connection-state', { state: connection.connectionState });
     if (connection.connectionState === 'connected') {
       clearTimeout(connection.recoveryTimer);
       connection.recoveryAttempts = 0;
       connection.recoveryTicks = 0;
       connection.connectedAt ||= Date.now();
+      describeSelectedPair(connection).then((pair) => pair && traceWebrtc(role, remoteId, 'selected-pair', pair));
       if (role === 'publisher') {
         const sender = connection.getSenders().find((item) => item.track?.kind === 'video');
         if (sender) applySenderQuality(sender, connection.adaptiveTier).catch((error) => showToast('Limite de qualidade: ' + error.message));
@@ -1166,9 +1235,11 @@ function createPublisherConnection(viewerId) {
       await connection.setLocalDescription(offer);
       if (state.publisherConnections.get(viewerId) !== connection) return;
       connection.lastOfferSent = Date.now();
+      traceWebrtc('publisher', viewerId, 'offer-out', { tracks: stream.getTracks().map((track) => track.kind), sdpBytes: String(connection.localDescription?.sdp || '').length });
       sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
     } catch (error) {
       if (state.publisherConnections.get(viewerId) === connection) closeConnection(state.publisherConnections, viewerId);
+      traceWebrtc('publisher', viewerId, 'publisher-error', { message: String(error?.message || error).slice(0, 160) });
       sendSocket({ type: 'watch-unavailable', targetId: viewerId });
       recordClientError(error, 'criar conexão de vídeo');
     } finally { if (connection) connection.negotiating = false; }
@@ -1204,6 +1275,7 @@ function acceptOffer(broadcasterId, description, connectionId) {
         connection = makePeerConnection(broadcasterId, 'viewer', id);
         connection.addEventListener('track', event => {
           if (state.viewerConnections.get(broadcasterId) !== connection || connection.disposed) return;
+          traceWebrtc('viewer', broadcasterId, 'track-in', { kind: event.track?.kind, streams: event.streams.length });
           connection.remoteStream ||= event.streams[0] || new MediaStream();
           if (!connection.remoteStream.getTracks().includes(event.track)) connection.remoteStream.addTrack(event.track);
           // Prefer low playout delay where Chromium supports the hint.
@@ -1232,9 +1304,11 @@ function acceptOffer(broadcasterId, description, connectionId) {
       if (state.viewerConnections.get(broadcasterId) === connection) {
         connection.lastRemoteSdp = description.sdp;
         connection.lastAnswerSent = Date.now();
+        traceWebrtc('viewer', broadcasterId, 'answer-out', { sdpBytes: String(connection.localDescription?.sdp || '').length });
         sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId: id });
       }
     } catch (error) {
+      traceWebrtc('viewer', broadcasterId, 'accept-offer-error', { message: String(error?.message || error).slice(0, 160) });
       if (!connection || state.viewerConnections.get(broadcasterId) === connection) {
         // A negotiation error is terminal for this watch attempt. Never feed
         // it back into an immediate watch-request / offer creation loop.
@@ -2229,7 +2303,14 @@ async function runDiagnostics() {
     await fetch('https://securetoken.googleapis.com/', { mode: 'no-cors', cache: 'no-store' });
     serviceLatency = Math.round(performance.now() - serviceStarted);
   } catch { /* The friendly summary below handles an unreachable service. */ }
-  const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({ participantId, ...await readPeerMetrics(peer).catch(() => ({})) })));
+  const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({
+    participantId,
+    role: state.viewerConnections.has(participantId) ? 'viewer' : 'publisher',
+    iceConnectionState: peer.iceConnectionState,
+    connectionState: peer.connectionState,
+    selectedPair: await describeSelectedPair(peer),
+    ...await readPeerMetrics(peer).catch(() => ({}))
+  })));
   const rtts = peers.map((peer) => peer.rtt).filter((rtt) => Number.isFinite(rtt));
   const peerLatency = rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length * 1000) : null;
   elements.diagnosticPing.textContent = `${peerLatency ?? serviceLatency ?? '—'}${peerLatency !== null || serviceLatency !== null ? ' ms' : ''}`;
@@ -2238,9 +2319,21 @@ async function runDiagnostics() {
   elements.diagnosticSummary.textContent = serviceLatency === null ? 'Não conseguimos alcançar o serviço agora. Verifique sua Internet, firewall ou VPN.'
     : peerLatency !== null ? (peerLatency < 180 ? 'A transmissão está respondendo bem.' : 'A transmissão está lenta. O modo automático reduzirá a qualidade para tentar estabilizar.')
       : 'Sua Internet está respondendo. Inicie ou assista a uma transmissão para medir a conexão entre as telas.';
-  state.diagnostics = { mode: 'internet', signalingConnected: state.socket?.readyState === 1, serviceLatency, peers, sampledAt: new Date().toISOString() };
+  state.diagnostics = {
+    mode: 'internet',
+    signalingConnected: state.socket?.readyState === 1,
+    iceServers: state.iceServers.map((server) => ({ urls: server.urls, hasCredential: Boolean(server.credential) })),
+    serviceLatency, peers,
+    webrtcTrace: state.webrtcTrace.slice(-300),
+    sampledAt: new Date().toISOString()
+  };
   elements.diagnosticDetails.textContent = peers.length
-    ? peers.map((peer) => `${peer.state || 'conectando'} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'}`).join('\n')
+    ? peers.map((peer) => {
+        const pair = peer.selectedPair;
+        const route = pair ? `${pair.route}${pair.relayProtocol ? ' via relay ' + pair.relayProtocol : ''}` : 'sem rota';
+        const media = pair && (pair.bytesSent + pair.bytesReceived > 0);
+        return `${peer.role} · ${peer.iceConnectionState || '?'} · ${route} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'} · ${media ? 'mídia fluindo' : 'sem mídia'}`;
+      }).join('\n')
     : 'Nenhuma transmissão ativa agora.';
   elements.runDiagnosticsButton.disabled = false;
 }
