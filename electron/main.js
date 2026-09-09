@@ -52,7 +52,8 @@ function createWindow() {
     autoHideMenuBar: true,
     titleBarStyle: 'hidden',
     titleBarOverlay: {
-      color: '#0b0b0d',
+      // Let the header show through instead of painting a fixed dark rectangle.
+      color: 'rgba(0, 0, 0, 0)',
       symbolColor: '#77777c',
       height: 38
     },

@@ -61,8 +61,8 @@
     const bitrate = Number(metrics.availableBitrate) || Infinity;
     const rtt = Number(metrics.rtt) || 0;
     const loss = Number(metrics.loss) || 0;
-    if (loss >= 0.08 || (bitrate < 2_000_000 && (loss >= 0.025 || rtt >= 0.45))) return 'data';
-    if (loss >= 0.025 || metrics.qualityLimitationReason === 'cpu' ||
+    if (rtt >= 0.8 || loss >= 0.08 || (bitrate < 2_000_000 && (loss >= 0.025 || rtt >= 0.45))) return 'data';
+    if (rtt >= 0.35 || loss >= 0.025 || metrics.qualityLimitationReason === 'cpu' ||
         (bitrate < 7_000_000 && metrics.qualityLimitationReason === 'bandwidth')) return 'balanced';
     return 'max';
   }
@@ -70,7 +70,8 @@
   function advanceAdaptiveQuality(peer, metrics, now) {
     const current = peer.adaptiveTier || 'max';
     // Congestion estimates start low: give WebRTC time to probe the path.
-    if (now - (peer.connectedAt ?? now) < 12_000) return current;
+    const severeCongestion = metrics.rtt >= 0.8 || metrics.loss >= 0.2;
+    if (now - (peer.connectedAt ?? now) < (severeCongestion ? 4000 : 12_000)) return current;
     const candidate = chooseAdaptiveTier(metrics);
     if (peer.adaptiveCandidate !== candidate) {
       peer.adaptiveCandidate = candidate;
@@ -81,7 +82,7 @@
     const healthy = loss !== null && loss !== undefined && loss < 0.015 && rtt !== null && rtt !== undefined && rtt < 0.25;
     if (!healthy) peer.healthySince = null;
     else peer.healthySince ??= now;
-    if (order.indexOf(candidate) < order.indexOf(current) && now - peer.candidateSince >= 6_000) {
+    if (order.indexOf(candidate) < order.indexOf(current) && now - peer.candidateSince >= (severeCongestion ? 2000 : 6_000)) {
       peer.healthySince = null;
       return candidate;
     }

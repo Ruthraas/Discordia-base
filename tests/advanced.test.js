@@ -89,3 +89,11 @@ test('resume latência e escolhe qualidade adaptativa', () => {
   assert.equal(chooseAdaptiveTier({ availableBitrate: 5_000_000, rtt: 0.08, loss: 0.03 }), 'balanced');
   assert.equal(chooseAdaptiveTier({ availableBitrate: 2_000_000, rtt: 0.3, loss: 0.1 }), 'data');
 });
+
+test('auto reduz carga quando RTT cresce mesmo sem perda reportada', () => {
+  assert.equal(chooseAdaptiveTier({ rtt: .9, loss: 0 }), 'data');
+  assert.equal(chooseAdaptiveTier({ rtt: .4, loss: 0 }), 'balanced');
+  const peer = { connectedAt: 0, adaptiveTier: 'balanced' };
+  assert.equal(advanceAdaptiveQuality(peer, { rtt: .9, loss: 0 }, 4000), 'balanced');
+  assert.equal(advanceAdaptiveQuality(peer, { rtt: .9, loss: 0 }, 6000), 'data');
+});

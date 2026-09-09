@@ -1,5 +1,6 @@
 const { serverUrlFromRadminIp, serverIpForDisplay } = window.DiscordiaNetwork;
 const { buildSmartInvite, parseSmartInvite, summarizeLatency } = window.DiscordiaAdvanced;
+const peerLifecycle = new window.ScreenSharePeers.PeerLifecycle();
 
 const QUALITY_PRESETS = {
   auto: { label: 'Automática', badge: 'AUTO', description: 'Prioriza nitidez; adapta FPS antes de reduzir a resolução', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' },
@@ -215,7 +216,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.7.10' }
+  updateStatus: { state: 'idle', currentVersion: '0.7.11' }
 };
 
 function showAuthCredentials(mode) {
@@ -1072,7 +1073,13 @@ async function handleSocketMessage(message) {
     state.participants = nextParticipants;
     for (const participantId of [...state.watchingIds]) {
       const participant = state.participants.find((item) => item.id === participantId);
-      if (!participant?.sharing) {
+      if (participant?.sharing) { cancelWatchTeardown(participantId); continue; }
+      const peer = state.viewerConnections.get(participantId);
+      // A brief presence / `sharing` flap during an RTDB reconnect must not tear
+      // down a working video connection: the media keeps flowing over the blip.
+      if (peer && !['failed', 'closed'].includes(peer.connectionState)) {
+        deferWatchTeardown(participantId);
+      } else {
         state.reconnectingWatchIds.add(participantId);
         stopWatchingParticipant(participantId, false);
       }
@@ -1192,6 +1199,8 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'ice-restart' && state.localStream) {
+    const peer = state.publisherConnections.get(message.senderId);
+    if (message.connectionId && peer?.negotiationId !== message.connectionId) return;
     await restartPublisherConnection(message.senderId);
     return;
   }
@@ -1222,7 +1231,18 @@ async function handleSocketMessage(message) {
     else connection.queuedCandidates.push(message.candidate);
     return;
   }
+  if (message.type === 'watch-unavailable') {
+    const peer = state.viewerConnections.get(message.senderId);
+    if (message.connectionId && peer && peer.negotiationId !== message.connectionId) return;
+    if (state.watchingIds.has(message.senderId)) {
+      stopWatchingParticipant(message.senderId);
+      showToast('Não foi possível estabelecer o vídeo. Confira a conexão dos dois participantes e tente novamente.');
+    }
+    return;
+  }
   if (message.type === 'watch-stopped') {
+    const peer = state.publisherConnections.get(message.senderId);
+    if (message.connectionId && peer?.negotiationId !== message.connectionId) return;
     state.authorizedControllers.delete(message.senderId);
     state.recordingViewers.delete(message.senderId);
     if (!state.authorizedControllers.size) await window.discordiaDesktop?.setRemoteControlEnabled(false);
@@ -1231,29 +1251,42 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'share-stopped' || message.type === 'participant-left') {
-    if (message.type === 'participant-left' && state.watchingIds.has(message.participantId)) state.reconnectingWatchIds.add(message.participantId);
-    if (message.type === 'share-stopped') state.reconnectingWatchIds.delete(message.participantId);
-    state.authorizedControllers.delete(message.participantId);
+    const id = message.participantId;
+    state.authorizedControllers.delete(id);
     if (!state.authorizedControllers.size) await window.discordiaDesktop?.setRemoteControlEnabled(false);
-    closeConnection(state.publisherConnections, message.participantId);
-    stopWatchingParticipant(message.participantId, false);
-    stopLocalRecording(message.participantId);
-    state.recordingViewers.delete(message.participantId);
+    closeConnection(state.publisherConnections, id);
+    stopLocalRecording(id);
+    state.recordingViewers.delete(id);
     updateCollaborationStatus();
-    state.annotationHistory.delete(message.participantId);
-    state.annotationTargets.delete(message.participantId);
-    if (state.controllingId === message.participantId) stopRemoteControl(false);
+    state.annotationHistory.delete(id);
+    state.annotationTargets.delete(id);
+    if (state.controllingId === id) stopRemoteControl(false);
+    const peer = state.viewerConnections.get(id);
+    if (message.type === 'participant-left' && state.watchingIds.has(id) &&
+        peer && !['failed', 'closed'].includes(peer.connectionState)) {
+      // Their presence node vanished — most often an RTDB reconnect, not a real
+      // exit. Hold the working connection briefly; a genuine departure still
+      // lands via deferWatchTeardown or the recovery timer's terminal state.
+      deferWatchTeardown(id);
+    } else {
+      if (message.type === 'participant-left' && state.watchingIds.has(id)) state.reconnectingWatchIds.add(id);
+      if (message.type === 'share-stopped') state.reconnectingWatchIds.delete(id);
+      cancelWatchTeardown(id);
+      stopWatchingParticipant(id, false);
+    }
     return;
   }
   if (message.type === 'error') showToast(message.message);
 }
 
 function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID()) {
-  const connection = new RTCPeerConnection({
+  const connection = peerLifecycle.create(role + ':' + remoteId, () => new RTCPeerConnection({
     iceServers: state.iceServers,
     bundlePolicy: 'max-bundle',
-    iceCandidatePoolSize: 4
-  });
+    iceCandidatePoolSize: 0
+  }));
+  connection.listenerController = new AbortController();
+  const listenerOptions = { signal: connection.listenerController.signal };
   connection.negotiationId = negotiationId;
   const candidateKey = remoteId + ':' + role + ':' + (negotiationId || 'legacy');
   const legacyKey = remoteId + ':' + role + ':legacy';
@@ -1262,11 +1295,13 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
   state.pendingIceCandidates.delete(legacyKey);
   connection.addEventListener('icecandidate', (event) => {
     if (event.candidate) sendSocket({ type: 'ice-candidate', targetId: remoteId, candidate: event.candidate, role, connectionId: connection.negotiationId });
-  });
+  }, listenerOptions);
   connection.addEventListener('connectionstatechange', () => {
+    if (connection.disposed) return;
     if (connection.connectionState === 'connected') {
       clearTimeout(connection.recoveryTimer);
       connection.recoveryAttempts = 0;
+      connection.recoveryTicks = 0;
       connection.connectedAt ||= Date.now();
       if (role === 'publisher') {
         const sender = connection.getSenders().find((item) => item.track?.kind === 'video');
@@ -1277,7 +1312,7 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
     }
     if (!['failed', 'disconnected'].includes(connection.connectionState)) return;
     schedulePeerRecovery(connection, remoteId, role);
-  });
+  }, listenerOptions);
   // A negotiation can stall without ever becoming 'failed'.
   schedulePeerRecovery(connection, remoteId, role, 8_000);
   return connection;
@@ -1287,11 +1322,22 @@ function schedulePeerRecovery(connection, remoteId, role, delay = 1_200) {
   clearTimeout(connection.recoveryTimer);
   connection.recoveryTimer = setTimeout(async () => {
     const peers = role === 'viewer' ? state.viewerConnections : state.publisherConnections;
-    if (peers.get(remoteId) !== connection || ['connected', 'closed'].includes(connection.connectionState)) return;
+    if (connection.disposed || peers.get(remoteId) !== connection || ['connected', 'closed'].includes(connection.connectionState)) return;
+    connection.recoveryTicks = (connection.recoveryTicks || 0) + 1;
+    if (connection.recoveryTicks > 5) {
+      if (role === 'viewer') {
+        stopWatchingParticipant(remoteId);
+        showToast('A rede não estabeleceu uma rota de vídeo. Tente novamente após verificar a conexão.');
+      } else {
+        sendSocket({ type: 'watch-unavailable', targetId: remoteId, connectionId: connection.negotiationId });
+        closeConnection(peers, remoteId);
+      }
+      return;
+    }
     try {
       if (state.socket?.readyState === WebSocket.OPEN) {
         if (role === 'viewer' && state.watchingIds.has(remoteId)) {
-          sendSocket({ type: 'ice-restart', targetId: remoteId });
+          sendSocket({ type: 'ice-restart', targetId: remoteId, connectionId: connection.negotiationId });
         } else if (role === 'publisher') await restartPublisherConnection(remoteId);
       }
     } catch { /* Retry while this is still the active peer. */ }
@@ -1299,47 +1345,80 @@ function schedulePeerRecovery(connection, remoteId, role, delay = 1_200) {
   }, delay);
 }
 
-async function restartPublisherConnection(viewerId) {
-  const connection = state.publisherConnections.get(viewerId);
-  if (!connection) return createPublisherConnection(viewerId);
-  if (connection.negotiating || Date.now() - (connection.lastRestart || 0) < 2_000) return;
-  if ((connection.recoveryAttempts || 0) >= 2) return createPublisherConnection(viewerId, true);
-  connection.negotiating = true;
-  connection.lastRestart = Date.now();
-  connection.recoveryAttempts = (connection.recoveryAttempts || 0) + 1;
-  try {
-    if (connection.signalingState !== 'stable') await connection.setLocalDescription({ type: 'rollback' });
-    const offer = await connection.createOffer({ iceRestart: true });
-    await connection.setLocalDescription(offer);
-    sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
-  } finally { connection.negotiating = false; }
+function restartPublisherConnection(viewerId) {
+  return peerLifecycle.run('publisher:' + viewerId, async () => {
+    const connection = state.publisherConnections.get(viewerId);
+    if (!connection || connection.disposed || !state.localStream) return;
+    if (connection.negotiating || Date.now() - (connection.lastRestart || 0) < 5000) return;
+    if ((connection.recoveryAttempts || 0) >= 3) {
+      sendSocket({ type: 'watch-unavailable', targetId: viewerId, connectionId: connection.negotiationId });
+      closeConnection(state.publisherConnections, viewerId);
+      return;
+    }
+    connection.negotiating = true;
+    connection.lastRestart = Date.now();
+    connection.recoveryAttempts = (connection.recoveryAttempts || 0) + 1;
+    try {
+      if (connection.signalingState !== 'stable') {
+        // Resend the unanswered offer instead of rolling it back while its
+        // answer is still travelling through the signaling service.
+        if (connection.signalingState === 'have-local-offer') {
+          sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
+        }
+        return;
+      }
+      const offer = await connection.createOffer({ iceRestart: true });
+      if (state.publisherConnections.get(viewerId) !== connection) return;
+      await connection.setLocalDescription(offer);
+      if (state.publisherConnections.get(viewerId) === connection) {
+        sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
+      }
+    } finally { connection.negotiating = false; }
+  });
 }
 
-async function createPublisherConnection(viewerId, replace = false) {
-  if (!state.localStream) return;
-  const existing = state.publisherConnections.get(viewerId);
-  if (existing && !replace && !['closed', 'failed'].includes(existing.connectionState)) {
-    return restartPublisherConnection(viewerId);
-  }
-  closeConnection(state.publisherConnections, viewerId);
-  const connection = makePeerConnection(viewerId, 'publisher');
-  connection.negotiating = true;
-  state.publisherConnections.set(viewerId, connection);
-  try {
-  for (const track of state.localStream.getTracks()) {
-    const sender = connection.addTrack(track, state.localStream);
-    if (track.kind === 'video') await applySenderQuality(sender).catch(() => {});
-  }
-  if (state.publisherConnections.get(viewerId) !== connection) return;
-  const offer = await connection.createOffer();
-  if (state.publisherConnections.get(viewerId) !== connection) return;
-  await connection.setLocalDescription(offer);
-  sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
-  } finally { connection.negotiating = false; }
+function createPublisherConnection(viewerId) {
+  return peerLifecycle.run('publisher:' + viewerId, async () => {
+    if (!state.localStream) return;
+    const existing = state.publisherConnections.get(viewerId);
+    if (existing && !existing.disposed) {
+      // A repeated watch request is idempotent, never an implicit ICE restart.
+      if (existing.connectionState !== 'connected' && existing.localDescription &&
+          Date.now() - (existing.lastOfferSent || 0) >= 2000) {
+        existing.lastOfferSent = Date.now();
+        sendSocket({ type: 'offer', targetId: viewerId, sdp: existing.localDescription, connectionId: existing.negotiationId });
+      }
+      return;
+    }
+    let connection;
+    try {
+      connection = makePeerConnection(viewerId, 'publisher');
+      connection.adaptiveTier = 'balanced';
+      connection.negotiating = true;
+      state.publisherConnections.set(viewerId, connection);
+      const stream = state.localStream;
+      for (const track of stream.getTracks()) {
+        if (track.readyState !== 'live') continue;
+        const sender = connection.addTrack(track, stream);
+        if (track.kind === 'video') await applySenderQuality(sender).catch(() => {});
+      }
+      if (state.publisherConnections.get(viewerId) !== connection || state.localStream !== stream) return;
+      const offer = await connection.createOffer();
+      if (state.publisherConnections.get(viewerId) !== connection) return;
+      await connection.setLocalDescription(offer);
+      if (state.publisherConnections.get(viewerId) !== connection) return;
+      connection.lastOfferSent = Date.now();
+      sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
+    } catch (error) {
+      if (state.publisherConnections.get(viewerId) === connection) closeConnection(state.publisherConnections, viewerId);
+      sendSocket({ type: 'watch-unavailable', targetId: viewerId });
+      recordClientError(error, 'criar conexão de vídeo');
+    } finally { if (connection) connection.negotiating = false; }
+  });
 }
 
 async function applySenderQuality(sender, adaptiveTier = null) {
-  const tier = state.selectedQuality === 'auto' ? (adaptiveTier || 'max') : state.selectedQuality;
+  const tier = state.selectedQuality === 'auto' ? (adaptiveTier || 'balanced') : state.selectedQuality;
   const preset = QUALITY_PRESETS[tier];
   const parameters = sender.getParameters();
   parameters.encodings ??= [{}];
@@ -1352,47 +1431,61 @@ async function applySenderQuality(sender, adaptiveTier = null) {
   await sender.setParameters(parameters);
 }
 
-async function acceptOffer(broadcasterId, description, connectionId) {
-  let connection = state.viewerConnections.get(broadcasterId);
-  if (!connection || connection.connectionState === 'closed' || connection.negotiationId !== connectionId) {
-    closeConnection(state.viewerConnections, broadcasterId);
-    connection = makePeerConnection(broadcasterId, 'viewer', connectionId);
-    connection.addEventListener('track', (event) => {
-      connection.remoteStream ||= event.streams[0] || new MediaStream();
-      if (!connection.remoteStream.getTracks().includes(event.track)) connection.remoteStream.addTrack(event.track);
-      renderStreamGrid();
-    });
-  }
-  state.viewerConnections.set(broadcasterId, connection);
-  // Offers may arrive back-to-back during ICE recovery. Serialize them per
-  // peer and roll back an in-flight local offer before applying the newest
-  // remote description; otherwise Chromium rejects it with the m-lines order
-  // error (a second offer is being applied to the previous negotiation).
-  connection.remoteOfferChain = (connection.remoteOfferChain || Promise.resolve()).catch(() => {}).then(async () => {
-    if (state.viewerConnections.get(broadcasterId) !== connection) return;
-    if (connection.signalingState === 'closed') return;
-    if (connection.signalingState !== 'stable') {
-      try { await connection.setLocalDescription({ type: 'rollback' }); } catch { return; }
-    }
+function acceptOffer(broadcasterId, description, connectionId) {
+  return peerLifecycle.run('viewer:' + broadcasterId, async () => {
+    if (!state.watchingIds.has(broadcasterId)) return;
+    const id = connectionId || 'legacy';
+    if (peerLifecycle.isRetired('viewer:' + broadcasterId, id)) return;
+    let connection = state.viewerConnections.get(broadcasterId);
     try {
+      if (description?.type !== 'offer' || typeof description.sdp !== 'string' || !description.sdp.startsWith('v=0')) {
+        throw new Error('Oferta de vídeo inválida.');
+      }
+      if (!connection || connection.disposed || connection.negotiationId !== id) {
+        closeConnection(state.viewerConnections, broadcasterId);
+        connection = makePeerConnection(broadcasterId, 'viewer', id);
+        connection.addEventListener('track', event => {
+          if (state.viewerConnections.get(broadcasterId) !== connection || connection.disposed) return;
+          connection.remoteStream ||= event.streams[0] || new MediaStream();
+          if (!connection.remoteStream.getTracks().includes(event.track)) connection.remoteStream.addTrack(event.track);
+          // Prefer low playout delay where Chromium supports the hint.
+          if (event.receiver && 'jitterBufferTarget' in event.receiver) {
+            try { event.receiver.jitterBufferTarget = 50; } catch { /* Optional Chromium hint. */ }
+          }
+          renderStreamGrid();
+        }, { signal: connection.listenerController.signal });
+        state.viewerConnections.set(broadcasterId, connection);
+      }
+      // Duplicate offers reuse the already computed answer. This also bounds
+      // CPU work when Firebase replays its inbox after a reconnect.
+      if (connection.lastRemoteSdp === description.sdp && connection.localDescription?.type === 'answer') {
+        if (Date.now() - (connection.lastAnswerSent || 0) >= 2000) {
+          connection.lastAnswerSent = Date.now();
+          sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId: id });
+        }
+        return;
+      }
       await connection.setRemoteDescription(description);
+      if (state.viewerConnections.get(broadcasterId) !== connection) return;
       await flushIceCandidates(connection);
       const answer = await connection.createAnswer();
+      if (state.viewerConnections.get(broadcasterId) !== connection) return;
       await connection.setLocalDescription(answer);
       if (state.viewerConnections.get(broadcasterId) === connection) {
-        sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId });
+        connection.lastRemoteSdp = description.sdp;
+        connection.lastAnswerSent = Date.now();
+        sendSocket({ type: 'answer', targetId: broadcasterId, sdp: connection.localDescription, connectionId: id });
       }
     } catch (error) {
-      // A stale offer can race a replacement connection. Recreate it on the
-      // next watch request instead of leaving the viewer permanently stuck.
-      if (state.viewerConnections.get(broadcasterId) === connection) {
-        closeConnection(state.viewerConnections, broadcasterId);
-        sendSocket({ type: 'watch-request', targetId: broadcasterId });
-        throw error;
+      if (!connection || state.viewerConnections.get(broadcasterId) === connection) {
+        // A negotiation error is terminal for this watch attempt. Never feed
+        // it back into an immediate watch-request / offer creation loop.
+        stopWatchingParticipant(broadcasterId);
+        showToast('Não foi possível iniciar o vídeo. Aguarde um pouco e tente assistir novamente.');
+        recordClientError(error, 'negociação de vídeo');
       }
     }
   });
-  await connection.remoteOfferChain;
 }
 
 async function flushIceCandidates(connection) {
@@ -1428,6 +1521,25 @@ function watchParticipant(participant) {
   retryWatchRequest(participant.id);
 }
 
+// A watched participant whose presence briefly drops (RTDB reconnect) keeps its
+// live connection for this window before the tile is actually torn down.
+const watchTeardownTimers = new Map();
+function deferWatchTeardown(participantId) {
+  if (watchTeardownTimers.has(participantId)) return;
+  const timer = setTimeout(() => {
+    watchTeardownTimers.delete(participantId);
+    if (!state.watchingIds.has(participantId)) return;
+    if (state.participants.find((item) => item.id === participantId)?.sharing) return;
+    state.reconnectingWatchIds.add(participantId);
+    stopWatchingParticipant(participantId, false);
+  }, 9000);
+  watchTeardownTimers.set(participantId, timer);
+}
+function cancelWatchTeardown(participantId) {
+  clearTimeout(watchTeardownTimers.get(participantId));
+  watchTeardownTimers.delete(participantId);
+}
+
 const watchRequestTimers = new Map();
 function retryWatchRequest(id, attempt = 0) {
   clearTimeout(watchRequestTimers.get(id));
@@ -1450,10 +1562,11 @@ function retryWatchRequest(id, attempt = 0) {
 function stopWatchingParticipant(participantId, notify = true) {
   clearTimeout(watchRequestTimers.get(participantId));
   watchRequestTimers.delete(participantId);
+  cancelWatchTeardown(participantId);
   state.streamStats.delete(participantId);
   if (notify) state.reconnectingWatchIds.delete(participantId);
   if (!state.watchingIds.has(participantId) && !state.viewerConnections.has(participantId)) return;
-  if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId });
+  if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId, connectionId: state.viewerConnections.get(participantId)?.negotiationId });
   state.watchingIds.delete(participantId);
   state.minimizedIds.delete(participantId);
   for (const key of state.pendingIceCandidates.keys()) if (key.startsWith(participantId + ':')) state.pendingIceCandidates.delete(key);
@@ -1470,16 +1583,14 @@ function stopWatchingParticipant(participantId, notify = true) {
 function stopWatching(notify = true) {
   for (const timer of watchRequestTimers.values()) clearTimeout(timer);
   watchRequestTimers.clear();
+  for (const timer of watchTeardownTimers.values()) clearTimeout(timer);
+  watchTeardownTimers.clear();
   state.streamStats.clear();
   state.reconnectingWatchIds.clear();
   for (const participantId of [...state.watchingIds]) {
     if (notify) sendSocket({ type: 'watch-stopped', targetId: participantId });
   }
-  for (const connection of state.viewerConnections.values()) {
-    clearTimeout(connection.recoveryTimer);
-    connection.close();
-  }
-  state.viewerConnections.clear();
+  for (const id of [...state.viewerConnections.keys()]) closeConnection(state.viewerConnections, id);
   for (const participantId of [...state.recorders.keys()]) stopLocalRecording(participantId);
   state.pendingRecordingIds.clear();
   if (state.controllingId) stopRemoteControl(notify);
@@ -1493,9 +1604,12 @@ function stopWatching(notify = true) {
 function closeConnection(map, participantId) {
   const connection = map.get(participantId);
   if (connection) {
-    clearTimeout(connection.recoveryTimer);
     map.delete(participantId);
-    connection.close();
+    const stream = connection.remoteStream;
+    if (stream) for (const video of elements.streamGrid.querySelectorAll('video')) {
+      if (video.srcObject === stream) { video.pause(); video.srcObject = null; }
+    }
+    peerLifecycle.dispose(connection);
     if (map === state.publisherConnections) {
       state.authorizedControllers.delete(participantId);
       if (!state.authorizedControllers.size) window.discordiaDesktop?.setRemoteControlEnabled(false).catch(() => {});
@@ -2158,8 +2272,7 @@ function stopSharing() {
   const stream = state.localStream;
   state.localStream = null;
   for (const track of stream.getTracks()) track.stop();
-  for (const connection of state.publisherConnections.values()) connection.close();
-  state.publisherConnections.clear();
+  for (const id of [...state.publisherConnections.keys()]) closeConnection(state.publisherConnections, id);
   clearInterval(state.adaptiveTimer);
   state.adaptiveTimer = null;
   state.authorizedControllers.clear();

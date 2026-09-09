@@ -10,6 +10,7 @@ class InternetSocket extends EventTarget {
   members = {};
   presence = {};
   known = new Map();
+  seenSignals = new Set();
   instance = crypto.randomUUID();
   started = Date.now();
   queue = Promise.resolve();
@@ -119,6 +120,10 @@ class InternetSocket extends EventTarget {
     this.roomListeners.push(onValue(at('members/' + id), (snapshot) => { this.members = snapshot.val() || {}; this.renderPresence(); }, fail));
     this.roomListeners.push(onValue(at('presence/' + id), (snapshot) => { this.presence = snapshot.val() || {}; this.renderPresence(); }, fail));
     this.roomListeners.push(onChildAdded(at('signals/' + id + '/' + this.me), (snapshot) => {
+      const signalId = id + '/' + snapshot.key;
+      if (this.seenSignals.has(signalId)) return;
+      this.seenSignals.add(signalId);
+      if (this.seenSignals.size > 2048) this.seenSignals.delete(this.seenSignals.values().next().value);
       const envelope = snapshot.val();
       remove(snapshot.ref).catch(() => {});
       if (!envelope || Date.now() - envelope.createdAt > 30000) return;
@@ -181,7 +186,7 @@ class InternetSocket extends EventTarget {
   }
 }
 
-const ALLOWED_MESSAGES = new Set(['watch-request', 'offer', 'answer', 'ice-candidate', 'ice-restart', 'watch-stopped',
+const ALLOWED_MESSAGES = new Set(['watch-request', 'offer', 'answer', 'ice-candidate', 'ice-restart', 'watch-stopped', 'watch-unavailable',
   'record-request', 'record-response', 'record-stop', 'record-revoke', 'annotation']);
 
 
