@@ -1,5 +1,4 @@
-const { serverUrlFromRadminIp, serverIpForDisplay } = window.DiscordiaNetwork;
-const { buildSmartInvite, parseSmartInvite, summarizeLatency } = window.DiscordiaAdvanced;
+const { parseSmartInvite, serverIpForDisplay } = window.DiscordiaAdvanced;
 const peerLifecycle = new window.ScreenSharePeers.PeerLifecycle();
 
 const QUALITY_PRESETS = {
@@ -9,6 +8,9 @@ const QUALITY_PRESETS = {
   max: { label: 'Fluida · 1080p 60', badge: '60 FPS', description: 'Até 18 Mbps por espectador; depende da fonte, rede e PC', width: 1920, height: 1080, fps: 60, bitrate: 18_000_000, degradation: 'maintain-resolution' }
 };
 const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', panel: '#17191d', text: '#f5f7f2', grain: 0, radius: 6 };
+// Remote screen control shipped only with the retired local-server mode. The
+// code path stays for a future revival; nothing enables it in the current build.
+const REMOTE_CONTROL_ENABLED = false;
 const DEFAULT_ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.l.google.com:19302' },
@@ -19,13 +21,9 @@ const elements = {
   splashView: document.querySelector('#splash-view'),
   authView: document.querySelector('#auth-view'),
   appView: document.querySelector('#app-view'),
-  connectionChoice: document.querySelector('#connection-choice'),
   authCredentials: document.querySelector('#auth-credentials'),
   authPanelTitle: document.querySelector('#auth-panel-title'),
   authPanelCopy: document.querySelector('#auth-panel-copy'),
-  joinModeButton: document.querySelector('#join-mode-button'),
-  modeBackButton: document.querySelector('#mode-back-button'),
-  connectionError: document.querySelector('#connection-error'),
   loginTab: document.querySelector('#login-tab'),
   registerTab: document.querySelector('#register-tab'),
   authForm: document.querySelector('#auth-form'),
@@ -33,15 +31,7 @@ const elements = {
   authError: document.querySelector('#auth-error'),
   username: document.querySelector('#username'),
   password: document.querySelector('#password'),
-  serverUrl: document.querySelector('#server-url'),
-  radminStatus: document.querySelector('#radmin-status'),
-  localIpButton: document.querySelector('#local-ip-button'),
-  recentServers: document.querySelector('#recent-servers'),
   smartInviteNotice: document.querySelector('#smart-invite-notice'),
-  hostServerButton: document.querySelector('#host-server-button'),
-  hostStatusCard: document.querySelector('#host-status-card'),
-  hostAddress: document.querySelector('#host-address'),
-  copyHostIpButton: document.querySelector('#copy-host-ip-button'),
   groupList: document.querySelector('#group-list'),
   groupCount: document.querySelector('#group-count'),
   profileAvatar: document.querySelector('#profile-avatar'),
@@ -161,10 +151,6 @@ const elements = {
 
 const state = {
   authMode: 'login',
-  connectionMode: null,
-  internet: false,
-  isHost: false,
-  radminIp: null,
   serverUrl: '',
   token: null,
   user: null,
@@ -174,7 +160,6 @@ const state = {
   socket: null,
   reconnectTimer: null,
   reconnectAttempts: 0,
-  clientId: crypto.randomUUID(),
   sessionSync: null,
   shouldReconnect: false,
   iceServers: [],
@@ -219,47 +204,19 @@ const state = {
   updateStatus: { state: 'idle', currentVersion: '0.7.11' }
 };
 
-function showAuthCredentials(mode) {
-  state.connectionMode = mode;
-  state.internet = mode === 'internet';
+function showAuthCredentials() {
   configureAuthFields();
-  if (mode === 'join') {
-    state.isHost = false;
-    localStorage.removeItem('discordia-host-mode');
-  }
-  elements.connectionChoice.classList.add('hidden');
   elements.authCredentials.classList.remove('hidden');
-  elements.hostStatusCard.classList.toggle('hidden', mode !== 'host');
-  elements.serverUrl.readOnly = mode === 'host';
-  elements.authPanelTitle.textContent = mode === 'host' ? 'Servidor pronto.' : 'Entre no servidor.';
-  elements.authPanelCopy.textContent = mode === 'host'
-    ? 'Agora entre na sua conta ou crie a primeira conta deste servidor.'
-    : 'Use sua conta e o IP Radmin enviado pelo anfitrião.';
-  if (state.internet) {
-    state.isHost = false;
-    elements.authPanelTitle.textContent = 'Bom ter você aqui.';
-    elements.authPanelCopy.textContent = 'Use seu e-mail e sua senha para continuar.';
-  }
-  renderRecentServers();
-  setTimeout(() => (state.internet ? document.querySelector('#email') : mode === 'host' ? elements.username : elements.serverUrl).focus(), 40);
+  elements.authPanelTitle.textContent = 'Bom ter você aqui.';
+  elements.authPanelCopy.textContent = 'Use seu e-mail e sua senha para continuar.';
+  setTimeout(() => document.querySelector('#email').focus(), 40);
 }
 
 function configureAuthFields() {
-  document.querySelectorAll('.internet-field').forEach((item) => item.classList.toggle('hidden', !state.internet));
-  const email = document.querySelector('#email');
-  email.required = state.internet;
-  const needsName = !state.internet || state.authMode === 'register';
+  const needsName = state.authMode === 'register';
   elements.username.required = needsName;
   elements.username.classList.toggle('hidden', !needsName);
   document.querySelector('label[for="username"]').classList.toggle('hidden', !needsName);
-  elements.serverUrl.required = !state.internet;
-  for (const selector of ['label[for="server-url"]', '.ip-field', '.field-help', '#recent-servers']) {
-    document.querySelector(selector).classList.toggle('hidden', state.internet);
-  }
-}
-
-function showConnectionChoice() {
-  showAuthCredentials('internet');
 }
 
 function setAuthMode(mode) {
@@ -282,25 +239,7 @@ function setTextScale(value) {
 }
 
 async function api(path, options = {}) {
-  if (state.internet) return window.DiscordiaFirebase.request(path, options);
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch(`${state.serverUrl}${path}`, {
-      ...options,
-      signal: options.signal || controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}),
-        ...(options.headers || {})
-      }
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw Object.assign(new Error(data.error || `Erro ${response.status}`), { status: response.status });
-    return data;
-  } finally {
-    clearTimeout(timeout);
-  }
+  return window.DiscordiaFirebase.request(path, options);
 }
 
 async function submitAuth(event) {
@@ -308,49 +247,23 @@ async function submitAuth(event) {
   elements.authError.textContent = '';
   elements.authSubmit.disabled = true;
   try {
-    if (state.internet) {
-      state.user = await window.DiscordiaFirebase.login(document.querySelector('#email').value, elements.password.value, elements.username.value, state.authMode === 'register');
-      state.token = 'firebase'; // Firebase SDK owns and refreshes the actual tokens.
-      state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
-      state.groups = [];
-      localStorage.setItem('discordia-last-mode', 'internet');
-      persistSession();
-      await enterApplication();
-      await joinPendingInvite();
-      return;
-    }
-    state.serverUrl = serverUrlFromRadminIp(elements.serverUrl.value);
-    const data = await api(state.authMode === 'login' ? '/api/login' : '/api/register', {
-      method: 'POST',
-      body: JSON.stringify({ username: elements.username.value.trim(), password: elements.password.value })
-    });
-    state.token = data.token;
-    state.user = data.user;
-    state.groups = data.groups || [];
-    localStorage.setItem('discordia-last-mode', 'local');
-    rememberServer(serverIpForDisplay(state.serverUrl));
+    state.user = await window.DiscordiaFirebase.login(document.querySelector('#email').value, elements.password.value, elements.username.value, state.authMode === 'register');
+    state.token = 'firebase'; // Firebase SDK owns and refreshes the actual tokens.
+    state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
+    state.groups = [];
     persistSession();
     await enterApplication();
     await joinPendingInvite();
   } catch (error) {
-    elements.authError.textContent = connectionFriendlyError(error);
+    elements.authError.textContent = error.message || 'Algo deu errado.';
   } finally {
     elements.authSubmit.disabled = false;
   }
 }
 
-function connectionFriendlyError(error) {
-  if (error.name === 'AbortError' || (error instanceof TypeError && String(error.message).includes('fetch'))) {
-    return 'Servidor indisponível. Confirme o IP, a rede Radmin e a liberação da porta 3210 no computador anfitrião.';
-  }
-  return error.message || 'Algo deu errado.';
-}
-
 async function enterApplication() {
-  if (state.internet) state.iceServers = DEFAULT_ICE_SERVERS;
-  document.querySelector('.people-tip p').textContent = state.internet
-    ? 'A transmissão busca a melhor rota disponível. O modo automático reage quando a Internet oscila.'
-    : 'Conexão direta pela sua rede Radmin. A qualidade depende da rede e do computador de quem transmite.';
+  state.iceServers = DEFAULT_ICE_SERVERS;
+  document.querySelector('.people-tip p').textContent = 'A transmissão busca a melhor rota disponível. O modo automático reage quando a Internet oscila.';
   elements.authView.classList.add('hidden');
   elements.appView.classList.remove('hidden');
   elements.profileName.textContent = state.user.username;
@@ -368,54 +281,31 @@ async function enterApplication() {
 }
 
 function persistSession() {
-  const key = state.internet ? 'discordia-internet-session' : 'discordia-session';
-  localStorage.setItem(key, JSON.stringify({ serverUrl: state.serverUrl, token: state.token, user: state.user, groups: state.groups }));
+  localStorage.setItem('discordia-internet-session', JSON.stringify({ serverUrl: state.serverUrl, token: state.token, user: state.user, groups: state.groups }));
 }
 
 async function restoreSession() {
-  if (localStorage.getItem('discordia-last-mode') === 'internet' || state.pendingInvite?.internet) {
-    if (!window.DiscordiaFirebase?.configured || (state.pendingInvite && !state.pendingInvite.internet)) return;
-    const restored = await window.DiscordiaFirebase.restore();
-    if (!restored) { showAuthCredentials('internet'); return; }
-    state.internet = true;
-    state.isHost = false;
-    state.user = restored;
-    state.token = 'firebase';
-    state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
-    try { state.groups = JSON.parse(localStorage.getItem('discordia-internet-session'))?.groups || []; } catch { state.groups = []; }
-    state.iceServers = DEFAULT_ICE_SERVERS;
-    await enterApplication();
-    return;
-  }
-  let saved;
-  try {
-    saved = JSON.parse(localStorage.getItem('discordia-session'));
-  } catch { localStorage.removeItem('discordia-session'); return; }
-  if (!saved?.token || !saved?.user?.username || !saved?.serverUrl) return;
-  if (state.pendingInvite && serverIpForDisplay(saved.serverUrl) !== state.pendingInvite.host) return;
-  state.serverUrl = saved.serverUrl;
-  state.isHost = localStorage.getItem('discordia-host-mode') === 'true';
-  state.token = saved.token;
-  state.user = saved.user;
-  elements.serverUrl.value = serverIpForDisplay(saved.serverUrl);
-  state.groups = Array.isArray(saved.groups) ? saved.groups : [];
+  if (!window.DiscordiaFirebase?.configured) return;
+  const restored = await window.DiscordiaFirebase.restore();
+  if (!restored) { showAuthCredentials(); return; }
+  state.user = restored;
+  state.token = 'firebase';
+  state.serverUrl = 'firebase://' + window.DiscordiaFirebase.projectId;
+  try { state.groups = JSON.parse(localStorage.getItem('discordia-internet-session'))?.groups || []; } catch { state.groups = []; }
+  state.iceServers = DEFAULT_ICE_SERVERS;
   await enterApplication();
 }
 
 function synchronizeSession() {
   if (state.sessionSync || !state.token) return state.sessionSync;
-  const token = state.token, serverUrl = state.serverUrl;
-  const current = () => state.token === token && state.serverUrl === serverUrl;
+  const token = state.token;
+  const current = () => state.token === token;
   const pending = (async () => {
     try {
-      const data = await api('/api/session').catch(async (error) => {
-        if (error.status !== 404) throw error;
-        return { ...await api('/api/groups'), ...await api('/api/config') };
-      });
+      const data = await api('/api/session');
       if (!current()) return;
       state.groups = data.groups || [];
       state.iceServers = data.iceServers || [];
-      state.token = data.token || token;
       state.user = data.user || state.user;
       persistSession();
       if (state.activeGroup) {
@@ -424,16 +314,14 @@ function synchronizeSession() {
         // A transient PERMISSION_DENIED (expired token / rules race on reconnect)
         // makes groups() drop a room we are really in. Keep it open; a genuine
         // deletion still arrives as a 'group-deleted' message from the room listener.
-        else if (state.internet) state.groups = [...state.groups, state.activeGroup];
-        else clearActiveGroup();
+        else state.groups = [...state.groups, state.activeGroup];
       } else if (state.groups.length === 1) selectGroup(state.groups[0]);
       renderGroups();
       await joinPendingInvite();
     } catch (error) {
-      // An unreachable host is not an expired login. Keep credentials for retry.
       if (error.status === 401 && current()) {
         logout();
-        showToast('Sua sessão expirou neste servidor. Entre novamente.');
+        showToast('Sua sessão expirou. Entre novamente.');
       }
     }
   })();
@@ -442,55 +330,9 @@ function synchronizeSession() {
   return pending;
 }
 
-async function detectRadmin() {
-  if (!window.discordiaDesktop?.getRadminInfo) return;
-  try {
-    const info = await window.discordiaDesktop.getRadminInfo();
-    state.radminIp = info.ip || null;
-    elements.radminStatus.textContent = info.ip ? `Radmin detectado neste PC: ${info.ip}` : 'Radmin não detectado. Abra-o e entre em uma rede.';
-  } catch {
-    elements.radminStatus.textContent = 'Todos precisam estar na mesma rede Radmin VPN.';
-  }
-}
-
-async function hostOnThisComputer({ automatic = false } = {}) {
-  if (!window.discordiaDesktop?.startServer) return;
-  elements.authError.textContent = '';
-  elements.connectionError.textContent = '';
-  elements.hostServerButton.disabled = true;
-  elements.radminStatus.textContent = 'Iniciando servidor privado…';
-  try {
-    const result = await window.discordiaDesktop.startServer();
-    if (!result.ok) throw new Error(result.error);
-    elements.serverUrl.value = result.ip;
-    state.serverUrl = `http://${result.ip}:${result.port}`;
-    state.radminIp = result.ip;
-    state.isHost = true;
-    localStorage.setItem('discordia-host-mode', 'true');
-    const savedSession = JSON.parse(localStorage.getItem('discordia-session') || 'null');
-    if (savedSession?.token && savedSession?.user) {
-      savedSession.serverUrl = state.serverUrl;
-      localStorage.setItem('discordia-session', JSON.stringify(savedSession));
-    }
-    elements.radminStatus.textContent = `Servidor ativo em ${result.ip}:${result.port}`;
-    elements.hostAddress.textContent = `${result.ip}:${result.port}`;
-    showAuthCredentials('host');
-    if (!automatic) showToast(`Servidor Discordia ativo · envie o IP ${result.ip} aos seus amigos.`);
-    return true;
-  } catch (error) {
-    if (!automatic) elements.connectionError.textContent = error.message || 'Não foi possível iniciar o servidor.';
-    await detectRadmin();
-    return false;
-  } finally {
-    elements.hostServerButton.disabled = false;
-  }
-}
-
 function logout() {
-  if (state.internet) {
-    window.DiscordiaFirebase.logout().catch(() => {});
-    localStorage.removeItem('discordia-internet-session');
-  }
+  window.DiscordiaFirebase.logout().catch(() => {});
+  localStorage.removeItem('discordia-internet-session');
   sendSocket({ type: 'leave' });
   state.sessionSync = null;
   state.shouldReconnect = false;
@@ -503,13 +345,10 @@ function logout() {
   state.user = null;
   state.groups = [];
   state.activeGroup = null;
-  if (!state.internet) localStorage.removeItem('discordia-session');
   elements.password.value = '';
   elements.appView.classList.add('hidden');
   elements.authView.classList.remove('hidden');
-  if (state.isHost) showAuthCredentials('host');
-  else if (state.internet) showAuthCredentials('internet');
-  else showConnectionChoice();
+  showAuthCredentials();
 }
 
 function renderGroups() {
@@ -626,8 +465,8 @@ function openManageGroup() {
   elements.manageGroupError.textContent = '';
   elements.inviteExpiry.value = '';
   elements.inviteMaxUses.value = '';
-  elements.inviteMaxUses.disabled = state.internet;
-  elements.inviteMaxUses.title = state.internet ? 'No modo Internet use validade ou renovação do convite.' : '';
+  elements.inviteMaxUses.disabled = true;
+  elements.inviteMaxUses.title = 'Use a validade ou a renovação do convite.';
   elements.inviteQrImage.classList.add('hidden');
   updateInviteUsage();
   loadGroupMembers();
@@ -697,10 +536,6 @@ function renderManagedMembers(members, banned) {
         memberAction('REMOVER', () => removeMember(member, false)),
         memberAction('BLOQUEAR', () => removeMember(member, true), 'ban')
       );
-      if (!state.internet && state.activeGroup.ownerId === state.user.id && member.id !== state.activeGroup.ownerId) {
-        const admin = state.activeGroup.adminIds?.includes(member.id);
-        actions.append(memberAction(admin ? 'RETIRAR ADMIN' : 'TORNAR ADMIN', () => changeAdministrator(member, !admin)));
-      }
     }
     elements.manageMemberList.append(row);
   }
@@ -736,16 +571,6 @@ function memberAction(label, callback, className = '') {
 
 function isGroupAdministrator(group) {
   return Boolean(group && state.user && (group.ownerId === state.user.id || group.adminIds?.includes(state.user.id)));
-}
-
-async function changeAdministrator(member, administrator) {
-  try {
-    const data = await api('/api/groups/' + state.activeGroup.id + '/members/' + member.id, {
-      method: 'PATCH', body: JSON.stringify({ action: 'role', administrator })
-    });
-    applyGroupUpdate(data.group);
-    await loadGroupMembers();
-  } catch (error) { elements.manageGroupError.textContent = error.message; }
 }
 
 async function removeMember(member, ban) {
@@ -834,16 +659,14 @@ async function copyInvite() {
       ? await window.discordiaDesktop.copyText(invite)
       : await navigator.clipboard.writeText(invite).then(() => true);
     if (!copied) throw new Error('O clipboard não confirmou a cópia.');
-    showToast(state.internet ? 'Convite copiado. Envie para quem você quer chamar.' : 'Convite copiado · endereço e código incluídos.');
+    showToast('Convite copiado. Envie para quem você quer chamar.');
   } catch {
     showToast(`Não foi possível copiar. Código: ${state.activeGroup.inviteCode}`);
   }
 }
 
 function currentInviteLink() {
-  return state.internet
-    ? `discordia://join?project=${encodeURIComponent(window.DiscordiaFirebase.projectId)}&code=${state.activeGroup.inviteCode}`
-    : buildSmartInvite(serverIpForDisplay(state.serverUrl), state.activeGroup.inviteCode);
+  return `discordia://join?project=${encodeURIComponent(window.DiscordiaFirebase.projectId)}&code=${state.activeGroup.inviteCode}`;
 }
 
 async function joinGroupByCode(inviteCode) {
@@ -858,35 +681,28 @@ async function joinGroupByCode(inviteCode) {
 
 function prepareSmartInvite(value) {
   const invitation = parseSmartInvite(value);
-  if (!invitation) {
+  if (!invitation || !invitation.internet) {
     showToast('Este link de convite não é válido.');
     return false;
   }
-  if (invitation.internet && invitation.host !== window.DiscordiaFirebase?.projectId) {
+  if (invitation.host !== window.DiscordiaFirebase?.projectId) {
     showToast('Este convite pertence a outro projeto Firebase. Use o instalador fornecido pelo seu grupo.');
     return false;
   }
   state.pendingInvite = invitation;
-  if (state.user && ((invitation.internet && state.internet && invitation.host === window.DiscordiaFirebase?.projectId) ||
-      (!invitation.internet && !state.internet && serverIpForDisplay(state.serverUrl) === invitation.host))) {
+  if (state.user) {
     joinPendingInvite();
     return true;
   }
-  if (state.user) logout();
-  state.isHost = false;
-  localStorage.removeItem('discordia-host-mode');
-  elements.serverUrl.value = invitation.host;
   elements.smartInviteNotice.classList.remove('hidden');
-  showAuthCredentials(invitation.internet ? 'internet' : 'join');
+  showAuthCredentials();
   elements.authView.classList.remove('hidden');
   return true;
 }
 
 async function joinPendingInvite() {
   if (!state.user || !state.pendingInvite) return;
-  if (state.pendingInvite.internet) {
-    if (!state.internet || state.pendingInvite.host !== window.DiscordiaFirebase?.projectId) return;
-  } else if (state.internet || serverIpForDisplay(state.serverUrl) !== state.pendingInvite.host) return;
+  if (state.pendingInvite.host !== window.DiscordiaFirebase?.projectId) return;
   const invitation = state.pendingInvite;
   state.pendingInvite = null;
   elements.smartInviteNotice.classList.add('hidden');
@@ -902,49 +718,6 @@ async function joinPendingInvite() {
   }
 }
 
-function rememberServer(host) {
-  if (!host) return;
-  const servers = readRecentServers().filter((item) => item.host !== host);
-  servers.unshift({ host, favorite: readRecentServers().find((item) => item.host === host)?.favorite || false, usedAt: Date.now() });
-  localStorage.setItem('discordia-recent-servers', JSON.stringify(servers.slice(0, 8)));
-  renderRecentServers();
-}
-
-function readRecentServers() {
-  try {
-    const value = JSON.parse(localStorage.getItem('discordia-recent-servers'));
-    return Array.isArray(value) ? value.filter((item) => item?.host).slice(0, 8) : [];
-  } catch { return []; }
-}
-
-function renderRecentServers() {
-  const servers = readRecentServers().sort((a, b) => Number(b.favorite) - Number(a.favorite) || b.usedAt - a.usedAt);
-  elements.recentServers.replaceChildren();
-  elements.recentServers.classList.toggle('hidden', servers.length === 0 || state.connectionMode !== 'join');
-  for (const server of servers) {
-    const entry = document.createElement('span');
-    entry.className = 'recent-server-entry';
-    const choose = document.createElement('button');
-    choose.type = 'button';
-    choose.className = 'recent-server';
-    choose.textContent = server.host;
-    choose.title = 'Usar este servidor';
-    choose.addEventListener('click', () => { elements.serverUrl.value = server.host; });
-    const favorite = document.createElement('button');
-    favorite.type = 'button';
-    favorite.className = `favorite-server${server.favorite ? ' active' : ''}`;
-    favorite.textContent = server.favorite ? '★' : '☆';
-    favorite.title = server.favorite ? 'Remover dos favoritos' : 'Adicionar aos favoritos';
-    favorite.addEventListener('click', () => {
-      server.favorite = !server.favorite;
-      localStorage.setItem('discordia-recent-servers', JSON.stringify(servers));
-      renderRecentServers();
-    });
-    entry.append(choose, favorite);
-    elements.recentServers.append(entry);
-  }
-}
-
 function connectSocket() {
   if (!state.token || !state.serverUrl) return;
   state.shouldReconnect = true;
@@ -952,27 +725,19 @@ function connectSocket() {
   state.socket = null;
   previousSocket?.close();
   clearTimeout(state.reconnectTimer);
-  const websocketUrl = new URL(state.serverUrl);
-  websocketUrl.protocol = websocketUrl.protocol === 'https:' ? 'wss:' : 'ws:';
-  websocketUrl.pathname = '/ws';
-  websocketUrl.search = new URLSearchParams({ token: state.token, clientId: state.clientId });
-  const socket = state.internet ? window.DiscordiaFirebase.connect() : new WebSocket(websocketUrl);
+  const socket = window.DiscordiaFirebase.connect();
   state.socket = socket;
   const connectionTimeout = setTimeout(() => {
     if (socket.readyState === WebSocket.OPEN || socket !== state.socket) return;
-    if (state.internet) {
-      updateConnectionStatus('reconnecting', 'TEMPO REAL INDISPONÍVEL');
-      return; // The Firebase SDK owns reconnection; keep its listeners alive.
-    }
-    reconnect();
-  }, state.internet ? 12_000 : 4_000);
+    // The Firebase SDK owns reconnection; keep its listeners alive.
+    updateConnectionStatus('reconnecting', 'TEMPO REAL INDISPONÍVEL');
+  }, 12_000);
   let lastResponse = Date.now(), lastTick = Date.now();
   const heartbeat = setInterval(() => {
     const now = Date.now();
     if (now - lastTick > 12_000) lastResponse = now; // Windows resumed from sleep.
     lastTick = now;
     if (socket !== state.socket || socket.readyState !== WebSocket.OPEN) return;
-    if (!state.internet && now - lastResponse > 12_000) { reconnect(); return; }
     socket.send(JSON.stringify({ type: 'ping' }));
   }, 3_000);
 
@@ -981,8 +746,7 @@ function connectSocket() {
     clearTimeout(connectionTimeout);
     lastResponse = Date.now();
     state.reconnectAttempts = 0;
-    const hostIp = serverIpForDisplay(state.serverUrl);
-    updateConnectionStatus('connected', state.internet ? 'ONLINE' : state.isHost ? `HOST · ${hostIp}` : `CONECTADO · ${hostIp}`);
+    updateConnectionStatus('connected', 'ONLINE');
     if (state.activeGroup) {
       sendSocket({ type: 'join-group', groupId: state.activeGroup.id });
       if (state.localStream) sendSharePresence();
@@ -1031,7 +795,7 @@ function connectSocket() {
   socket.addEventListener('close', reconnect);
 
   socket.addEventListener('error', () => {
-    if (socket === state.socket) updateConnectionStatus('reconnecting', state.internet ? 'TEMPO REAL INDISPONÍVEL' : 'RECONECTANDO AO HOST');
+    if (socket === state.socket) updateConnectionStatus('reconnecting', 'TEMPO REAL INDISPONÍVEL');
   });
 
   socket.addEventListener('offline', () => {
@@ -1050,7 +814,7 @@ function sendSharePresence() {
     sourceName: state.selectedSourceName,
     quality: state.effectiveQualityLabel || preset.label,
     audio: state.sharingAudio,
-    controlCapable: !state.internet && state.selectedSourceKind === 'screen'
+    controlCapable: false
   });
 }
 
@@ -1135,7 +899,7 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'control-request' && state.localStream) {
-    if (state.internet) return;
+    if (!REMOTE_CONTROL_ENABLED) return;
     const stream = state.localStream;
     const participant = state.participants.find((item) => item.id === message.senderId);
     const capable = state.selectedSourceKind === 'screen';
@@ -2035,7 +1799,7 @@ function stopLocalRecording(participantId) {
 }
 
 function requestRemoteControl(participantId) {
-  if (state.internet) { showToast('Controle remoto disponível apenas no modo local nesta versão.'); return; }
+  if (!REMOTE_CONTROL_ENABLED) { showToast('O controle remoto não está disponível nesta versão.'); return; }
   if (state.controllingId === participantId) return stopRemoteControl();
   const participant = state.participants.find((item) => item.id === participantId);
   if (!participant?.controlCapable || state.pendingControls.has(participantId)) return;
@@ -2407,18 +2171,6 @@ function updateConnectionStatus(kind, label) {
   elements.connectionStatus.querySelector('span').textContent = label;
 }
 
-async function copyHostIp() {
-  const ip = state.radminIp || serverIpForDisplay(state.serverUrl);
-  if (!ip) return;
-  try {
-    if (window.discordiaDesktop?.copyText) await window.discordiaDesktop.copyText(ip);
-    else await navigator.clipboard.writeText(ip);
-    showToast(`IP ${ip} copiado. Envie aos seus amigos.`);
-  } catch {
-    showToast(`IP do anfitrião: ${ip}`);
-  }
-}
-
 function notifyNewShare(participant) {
   playInterfaceSound('notice');
   if (!state.notificationsEnabled || typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
@@ -2474,78 +2226,28 @@ async function openDiagnostics() {
 }
 
 async function runDiagnostics() {
-  if (!state.serverUrl) return;
-  if (state.internet) {
-    if (elements.runDiagnosticsButton.disabled) return;
-    elements.runDiagnosticsButton.disabled = true;
-    elements.diagnosticSummary.textContent = 'Testando sua Internet e as transmissões ativas…';
-    const serviceStarted = performance.now();
-    let serviceLatency = null;
-    try {
-      await fetch('https://securetoken.googleapis.com/', { mode: 'no-cors', cache: 'no-store' });
-      serviceLatency = Math.round(performance.now() - serviceStarted);
-    } catch { /* The friendly summary below handles an unreachable service. */ }
-    const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({ participantId, ...await readPeerMetrics(peer).catch(() => ({})) })));
-    const rtts = peers.map((peer) => peer.rtt).filter((rtt) => Number.isFinite(rtt));
-    const peerLatency = rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length * 1000) : null;
-    elements.diagnosticPing.textContent = `${peerLatency ?? serviceLatency ?? '—'}${peerLatency !== null || serviceLatency !== null ? ' ms' : ''}`;
-    elements.diagnosticJitter.textContent = '—';
-    elements.diagnosticLoss.textContent = '—';
-    elements.diagnosticSummary.textContent = serviceLatency === null ? 'Não conseguimos alcançar o serviço agora. Verifique sua Internet, firewall ou VPN.'
-      : peerLatency !== null ? (peerLatency < 180 ? 'A transmissão está respondendo bem.' : 'A transmissão está lenta. O modo automático reduzirá a qualidade para tentar estabilizar.')
-        : 'Sua Internet está respondendo. Inicie ou assista a uma transmissão para medir a conexão entre as telas.';
-    state.diagnostics = { mode: 'internet', signalingConnected: state.socket?.readyState === 1, serviceLatency, peers, sampledAt: new Date().toISOString() };
-    elements.diagnosticDetails.textContent = peers.length
-      ? peers.map((peer) => `${peer.state || 'conectando'} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'}`).join('\n')
-      : 'Nenhuma transmissão ativa agora.';
-    elements.runDiagnosticsButton.disabled = false;
-    return;
-  }
   if (elements.runDiagnosticsButton.disabled) return;
   elements.runDiagnosticsButton.disabled = true;
-  elements.diagnosticSummary.textContent = 'Medindo seis amostras até o anfitrião…';
-  const samples = [];
-  for (let index = 0; index < 6; index += 1) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 1_800);
-    const started = performance.now();
-    try {
-      const response = await fetch(`${state.serverUrl}/api/health?sample=${Date.now()}`, { cache: 'no-store', signal: controller.signal });
-      const health = await response.json();
-      samples.push(response.ok && health.ok && health.name === 'Discordia' ? Math.round(performance.now() - started) : null);
-    } catch { samples.push(null); }
-    finally { clearTimeout(timeout); }
-    if (index < 5) await wait(90);
-  }
-  const summary = summarizeLatency(samples);
-  const peers = [];
-  for (const [participantId, connection] of [...state.viewerConnections, ...state.publisherConnections]) {
-    const metrics = await readPeerMetrics(connection).catch(() => ({}));
-    peers.push({ participantId, state: connection.connectionState, ...metrics });
-  }
-  state.diagnostics = {
-    generatedAt: new Date().toISOString(),
-    server: state.serverUrl,
-    socket: state.socket?.readyState === WebSocket.OPEN ? 'connected' : 'disconnected',
-    samples,
-    summary,
-    peers,
-    online: navigator.onLine,
-    platform: window.discordiaDesktop?.platform || navigator.platform
-  };
-  elements.diagnosticPing.textContent = summary.average === null ? 'SEM RESPOSTA' : `${summary.average} ms`;
-  elements.diagnosticJitter.textContent = summary.jitter === null ? '—' : `${summary.jitter} ms`;
-  elements.diagnosticLoss.textContent = `${summary.loss}%`;
-  const descriptions = {
-    excellent: 'Resposta rápida do anfitrião. A qualidade do vídeo também depende do upload, das perdas WebRTC e do computador.',
-    good: 'Conexão boa. O modo Auto pode ajustar a qualidade em oscilações.',
-    unstable: 'Conexão instável. Confira o ping do Radmin e prefira 720p30.',
-    offline: 'O anfitrião não respondeu. Confira Radmin, firewall e porta 3210.'
-  };
-  elements.diagnosticSummary.textContent = descriptions[summary.quality] + ' As falhas acima são de requisições HTTP, não uma medição de perda de pacotes.';
+  elements.diagnosticSummary.textContent = 'Testando sua Internet e as transmissões ativas…';
+  const serviceStarted = performance.now();
+  let serviceLatency = null;
+  try {
+    await fetch('https://securetoken.googleapis.com/', { mode: 'no-cors', cache: 'no-store' });
+    serviceLatency = Math.round(performance.now() - serviceStarted);
+  } catch { /* The friendly summary below handles an unreachable service. */ }
+  const peers = await Promise.all([...state.viewerConnections, ...state.publisherConnections].map(async ([participantId, peer]) => ({ participantId, ...await readPeerMetrics(peer).catch(() => ({})) })));
+  const rtts = peers.map((peer) => peer.rtt).filter((rtt) => Number.isFinite(rtt));
+  const peerLatency = rtts.length ? Math.round(rtts.reduce((a, b) => a + b, 0) / rtts.length * 1000) : null;
+  elements.diagnosticPing.textContent = `${peerLatency ?? serviceLatency ?? '—'}${peerLatency !== null || serviceLatency !== null ? ' ms' : ''}`;
+  elements.diagnosticJitter.textContent = '—';
+  elements.diagnosticLoss.textContent = '—';
+  elements.diagnosticSummary.textContent = serviceLatency === null ? 'Não conseguimos alcançar o serviço agora. Verifique sua Internet, firewall ou VPN.'
+    : peerLatency !== null ? (peerLatency < 180 ? 'A transmissão está respondendo bem.' : 'A transmissão está lenta. O modo automático reduzirá a qualidade para tentar estabilizar.')
+      : 'Sua Internet está respondendo. Inicie ou assista a uma transmissão para medir a conexão entre as telas.';
+  state.diagnostics = { mode: 'internet', signalingConnected: state.socket?.readyState === 1, serviceLatency, peers, sampledAt: new Date().toISOString() };
   elements.diagnosticDetails.textContent = peers.length
-    ? peers.map((peer) => `${peer.participantId.slice(0, 8)} · ${peer.state} · RTT ${Math.round((peer.rtt || 0) * 1000)}ms · ${(peer.availableBitrate || 0) / 1_000_000 || 0}Mbps`).join('\n')
-    : 'Nenhuma conexão WebRTC ativa no momento.';
+    ? peers.map((peer) => `${peer.state || 'conectando'} · ${Number.isFinite(peer.rtt) ? Math.round(peer.rtt * 1000) + ' ms' : 'medindo'}`).join('\n')
+    : 'Nenhuma transmissão ativa agora.';
   elements.runDiagnosticsButton.disabled = false;
 }
 
@@ -2738,7 +2440,7 @@ async function saveProfile(event) {
   if (name.length < 3) { elements.profileError.textContent = 'Escolha um nome com pelo menos 3 letras.'; return; }
   elements.profileForm.querySelector('button[type="submit"]').disabled = true;
   try {
-    if (state.internet) await window.DiscordiaFirebase.updateAccountProfile(name);
+    await window.DiscordiaFirebase.updateAccountProfile(name);
     localStorage.setItem('screenshare-profile', JSON.stringify({ name, bio: elements.profileBio.value.trim(), color: elements.profileColor.value, photo: state.pendingProfilePhoto }));
     state.user.username = name;
     persistSession();
@@ -2801,9 +2503,7 @@ async function testLoginConnection() {
 
 function openGroupDialog() {
   elements.groupError.textContent = '';
-  elements.joinServerHint.textContent = state.internet ? 'Cole o convite que você recebeu de um amigo.' : state.serverUrl
-    ? `Este convite será procurado no servidor ${serverIpForDisplay(state.serverUrl)}.`
-    : '';
+  elements.joinServerHint.textContent = 'Cole o convite que você recebeu de um amigo.';
   openModal(elements.groupModal);
 }
 
@@ -2827,7 +2527,7 @@ function recordClientError(error, context = 'aplicativo') {
   const message = String(error?.message || error || 'Erro desconhecido').slice(0, 500);
   const logs = [{ message, context, createdAt: Date.now() }, ...localAppLogs()].slice(0, 80);
   localStorage.setItem('screenshare-error-logs', JSON.stringify(logs));
-  if (state.internet && state.user) window.DiscordiaFirebase?.recordAppLog?.('error', message, context);
+  if (state.user) window.DiscordiaFirebase?.recordAppLog?.('error', message, context);
 }
 
 async function refreshAdminPanel() {
@@ -2878,14 +2578,6 @@ async function refreshAdminPanel() {
 
 elements.loginTab.addEventListener('click', () => setAuthMode('login'));
 elements.registerTab.addEventListener('click', () => setAuthMode('register'));
-elements.joinModeButton.addEventListener('click', () => showAuthCredentials('join'));
-document.querySelector('#internet-mode-button').addEventListener('click', () => {
-  if (!window.DiscordiaFirebase?.configured) {
-    elements.connectionError.textContent = 'O serviço online não está disponível nesta instalação. Atualize o aplicativo e tente novamente.';
-    return;
-  }
-  showAuthCredentials('internet');
-});
 document.querySelector('#reset-password-button').addEventListener('click', async (event) => {
   const email = document.querySelector('#email');
   if (!email.value || !email.reportValidity()) { email.focus(); return; }
@@ -2896,22 +2588,11 @@ document.querySelector('#reset-password-button').addEventListener('click', async
   } catch (error) { elements.authError.textContent = error.message; }
   finally { document.querySelector('#reset-password-button').disabled = false; }
 });
-elements.modeBackButton.addEventListener('click', showConnectionChoice);
 elements.authForm.addEventListener('submit', submitAuth);
-elements.hostServerButton.addEventListener('click', () => hostOnThisComputer());
-elements.copyHostIpButton.addEventListener('click', copyHostIp);
-elements.localIpButton.addEventListener('click', () => {
-  elements.serverUrl.value = '127.0.0.1';
-  elements.radminStatus.textContent = 'Modo local selecionado para desenvolvimento.';
-});
 elements.logoutButton.addEventListener('click', () => {
   if (!window.confirm('Tem certeza de que deseja sair da sua conta? A transmissão será encerrada.')) return;
   document.querySelector('#profile-menu').hidePopover();
   logout();
-});
-elements.serverUrl.addEventListener('paste', (event) => {
-  const text = event.clipboardData.getData('text');
-  if (parseSmartInvite(text)) { event.preventDefault(); prepareSmartInvite(text); }
 });
 elements.newGroupButton.addEventListener('click', openGroupDialog);
 elements.emptyCreateButton.addEventListener('click', openGroupDialog);
@@ -2926,9 +2607,7 @@ elements.deleteGroupButton.addEventListener('click', deleteGroup);
 elements.quickDeleteGroupButton.addEventListener('click', deleteGroup);
 elements.leaveGroupButton.addEventListener('click', leaveGroup);
 elements.connectionStatus.addEventListener('click', () => {
-  if (state.internet) return showToast('Tudo certo: sua conta está online e pronta para entrar nos grupos.');
-  if (state.isHost) return copyHostIp();
-  showToast(`Conectado a ${serverIpForDisplay(state.serverUrl)} pela rede Radmin.`);
+  showToast('Tudo certo: sua conta está online e pronta para entrar nos grupos.');
 });
 for (const button of elements.updateButtons) button.addEventListener('click', handleUpdateAction);
 elements.shareButton.addEventListener('click', () => state.localStream ? stopSharing() : openCapturePicker());
@@ -3070,7 +2749,10 @@ setInterval(() => {
 setInterval(refreshStreamStats, 2_000);
 
 async function boot() {
-  localStorage.setItem('discordia-last-mode', 'internet');
+  // Drop leftovers from the retired local-server / Radmin mode.
+  for (const key of ['discordia-last-mode', 'discordia-session', 'discordia-host-mode', 'discordia-recent-servers']) {
+    localStorage.removeItem(key);
+  }
   setTextScale(localStorage.getItem('discordia-text-scale'));
   loadTheme();
   setLoginBrightness(localStorage.getItem('discordia-login-brightness') || 48, false);
@@ -3086,7 +2768,6 @@ async function boot() {
   } catch { /* Use the default layout. */ }
   elements.desktopNotifications.checked = state.notificationsEnabled;
   elements.interfaceSounds.checked = localStorage.getItem('screenshare-sounds') !== 'false';
-  renderRecentServers();
   window.discordiaDesktop?.onInviteReceived?.(prepareSmartInvite);
   window.discordiaDesktop?.onShortcut?.(handleShortcut);
   const pendingInviteUrl = await window.discordiaDesktop?.getPendingInvite?.().catch(() => null);
@@ -3102,7 +2783,7 @@ async function boot() {
   await wait(360);
   elements.splashView.classList.add('hidden');
   if (!state.user) {
-    showAuthCredentials('internet');
+    showAuthCredentials();
     elements.authView.classList.remove('hidden');
   }
 }

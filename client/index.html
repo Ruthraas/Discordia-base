@@ -66,62 +66,26 @@
             <p id="auth-panel-copy">Entre com sua conta para encontrar seus grupos e amigos.</p>
           </div>
 
-          <div id="connection-choice" class="connection-choice hidden">
-            <button id="internet-mode-button" class="connection-mode featured" type="button">
-              <span class="mode-icon join-icon"><i></i></span>
-              <span><strong>CONTINUAR</strong><small>Entre com sua conta</small></span><b>→</b>
-            </button>
-            <button id="join-mode-button" class="connection-mode" type="button">
-              <span class="mode-icon join-icon"><i></i></span>
-              <span><strong>MODO ANTIGO</strong><small>Indisponível nesta versão</small></span>
-              <b>→</b>
-            </button>
-            <button id="host-server-button" class="connection-mode featured" type="button">
-              <span class="mode-icon host-icon"><i></i></span>
-              <span><strong>MODO ANTIGO</strong><small>Indisponível nesta versão</small></span>
-              <b>→</b>
-            </button>
-          </div>
-          <p id="connection-error" class="form-error connection-error" aria-live="polite"></p>
-
           <div id="auth-credentials" class="auth-credentials">
-            <button id="mode-back-button" class="mode-back text-button hidden" type="button">← TROCAR MODO</button>
-
-            <div id="host-status-card" class="host-status-card hidden">
-              <span><i></i><span><strong>SERVIDOR ONLINE</strong><small id="host-address"></small></span></span>
-              <button id="copy-host-ip-button" class="text-button" type="button">COPIAR IP</button>
-            </div>
-
             <div class="auth-tabs" role="tablist">
               <button id="login-tab" class="tab active" type="button">ENTRAR</button>
               <button id="register-tab" class="tab" type="button">CRIAR CONTA</button>
             </div>
 
             <form id="auth-form">
-              <label for="email" class="internet-field hidden">E-MAIL</label>
-              <input id="email" class="internet-field hidden" name="email" type="email" autocomplete="email" maxlength="254" placeholder="voce@exemplo.com" />
+              <label for="email">E-MAIL</label>
+              <input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="voce@exemplo.com" required />
               <label for="username">NOME DE USUÁRIO</label>
               <input id="username" name="username" autocomplete="username" minlength="3" maxlength="24" placeholder="seu_usuario" required />
 
               <label for="password">SENHA</label>
               <input id="password" name="password" type="password" autocomplete="current-password" minlength="6" maxlength="128" placeholder="••••••••" required />
 
-              <label for="server-url">ENDEREÇO DO MODO ANTIGO</label>
-              <div class="ip-field">
-                <span class="ip-status-dot"></span>
-                <input id="server-url" name="server-url" type="text" inputmode="decimal" spellcheck="false" placeholder="26.123.45.67" required />
-                <span class="port-suffix">:3210</span>
-              </div>
-              <div class="field-help">
-                <span id="radmin-status">Modo antigo indisponível.</span>
-                <button id="local-ip-button" class="text-button" type="button">USAR LOCALHOST</button>
-              </div>
-              <div id="recent-servers" class="recent-servers hidden"></div>
               <div id="smart-invite-notice" class="smart-invite-notice hidden"><i></i><span>Convite inteligente detectado. Entre ou crie sua conta para acessar o grupo automaticamente.</span></div>
 
               <p id="auth-error" class="form-error" aria-live="polite"></p>
               <button id="auth-submit" class="primary full" type="submit">ENTRAR</button>
-              <button id="reset-password-button" class="text-button internet-field hidden" type="button">ESQUECI MINHA SENHA</button>
+              <button id="reset-password-button" class="text-button" type="button">ESQUECI MINHA SENHA</button>
             </form>
             <button id="login-connection-test" class="quiet-button full connection-test-button" type="button">TESTAR MINHA INTERNET</button>
             <p id="login-connection-result" class="connection-test-result" aria-live="polite">Confira sua conexão antes de entrar.</p>
@@ -415,7 +379,6 @@
     </div>
 
     <div id="toast" class="toast hidden" aria-live="polite"></div>
-    <script src="network-address.js"></script>
     <script src="advanced.js"></script>
     <script src="peer-lifecycle.js"></script>
     <script src="firebase-config.js"></script>

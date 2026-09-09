@@ -103,6 +103,13 @@
     return parts.length === 4 && parts[0] === 26 && parts.every((part) => Number.isInteger(part) && part >= 0 && part <= 255);
   }
 
+  // The "host" of the active connection, used to match a group invite against
+  // the project the client is signed in to. `state.serverUrl` is always
+  // `firebase://<projectId>`, so this returns the Firebase project id.
+  function serverIpForDisplay(serverUrl) {
+    try { return new URL(serverUrl).hostname; } catch { return ''; }
+  }
+
   function videoArea(width, height, videoWidth, videoHeight) {
     const ratio = Math.min(width / (videoWidth || width), height / (videoHeight || height));
     const w = (videoWidth || width) * ratio, h = (videoHeight || height) * ratio;
@@ -141,5 +148,5 @@
     return { participants, superseded };
   }
 
-  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, advanceAdaptiveQuality, isAllowedHost, videoArea, summarizePresence };
+  return { normalizeInviteCode, parseSmartInvite, buildSmartInvite, summarizeLatency, chooseAdaptiveTier, advanceAdaptiveQuality, isAllowedHost, videoArea, summarizePresence, serverIpForDisplay };
 });

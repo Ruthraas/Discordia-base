@@ -6,7 +6,6 @@ const { app, BrowserWindow, desktopCapturer, ipcMain } = require('electron');
 
 app.whenReady().then(async () => {
   let copiedText = '';
-  ipcMain.handle('network:radmin-info', () => ({ ip: null, port: 3210 }));
   ipcMain.handle('app:version', () => version);
   ipcMain.handle('update:get-status', () => ({ state: 'development', currentVersion: version }));
   ipcMain.handle('invite:get-pending', () => null);
@@ -45,15 +44,10 @@ app.whenReady().then(async () => {
   const image = await window.webContents.capturePage();
   const screenshotPath = path.join(artifactsDirectory, 'login.png');
   fs.writeFileSync(screenshotPath, image.toPNG());
-  await window.webContents.executeJavaScript("document.querySelector('#join-mode-button').click()");
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  const credentialsImage = await window.webContents.capturePage();
-  const credentialsPath = path.join(artifactsDirectory, 'login-credentials.png');
-  fs.writeFileSync(credentialsPath, credentialsImage.toPNG());
 
   await window.webContents.executeJavaScript(`(() => {
     state.user = { id: 'owner', username: 'Arthur' };
-    state.serverUrl = 'http://26.10.20.30:3210';
+    state.serverUrl = 'firebase://screenshare-36bcf';
     state.groups = [{ id: 'grupo-1', name: 'Madrugada', inviteCode: 'A1B2C3D4E5', ownerId: 'owner' }];
     state.activeGroup = state.groups[0];
     state.participants = [
@@ -79,7 +73,7 @@ app.whenReady().then(async () => {
   await new Promise((resolve) => setTimeout(resolve, 300));
   await window.webContents.executeJavaScript("document.querySelector('#copy-invite-button').click()");
   await new Promise((resolve) => setTimeout(resolve, 50));
-  if (!copiedText.includes('discordia://join?host=26.10.20.30&code=A1B2C3D4E5')) throw new Error(`Convite copiado incorretamente: ${copiedText}`);
+  if (!copiedText.includes('discordia://join?project=screenshare-36bcf&code=A1B2C3D4E5')) throw new Error(`Convite copiado incorretamente: ${copiedText}`);
   const studioImage = await window.webContents.capturePage();
   const studioPath = path.join(artifactsDirectory, 'studio.png');
   fs.writeFileSync(studioPath, studioImage.toPNG());
@@ -123,10 +117,9 @@ app.whenReady().then(async () => {
   await window.webContents.executeJavaScript("document.querySelector('#compact-sidebar-button').click()");
 
   await window.webContents.executeJavaScript(`(() => {
-    window.fetch = async () => ({ ok: true, json: async () => ({
-      members: [{ id: 'owner', username: 'Arthur' }, { id: 'luna', username: 'Luna' }, { id: 'nox', username: 'Nox' }],
-      banned: [{ id: 'bia', username: 'Bia' }]
-    }) });
+    window.DiscordiaFirebase.request = async (path) => path.endsWith('/members')
+      ? { members: [{ id: 'owner', username: 'Arthur' }, { id: 'luna', username: 'Luna' }, { id: 'nox', username: 'Nox' }], banned: [{ id: 'bia', username: 'Bia' }] }
+      : { ok: true };
     openManageGroup();
   })()`);
   await new Promise((resolve) => setTimeout(resolve, 180));
@@ -213,14 +206,14 @@ app.whenReady().then(async () => {
     auth: document.querySelector('#auth-view').className,
     app: document.querySelector('#app-view').className,
     credentials: document.querySelector('#auth-credentials').className,
-    hasUser: Boolean(localStorage.getItem('discordia-session'))
+    hasUser: Boolean(localStorage.getItem('discordia-internet-session'))
   })`);
 
   const sources = await desktopCapturer.getSources({
     types: ['screen', 'window'],
     thumbnailSize: { width: 0, height: 0 }
   });
-  console.log(JSON.stringify({ splashPath, screenshotPath, credentialsPath, studioPath, collaborationPath, compactPath, managePath, sourcePath, captureSourcesFound: sources.length, copiedText, uiState }));
+  console.log(JSON.stringify({ splashPath, screenshotPath, studioPath, collaborationPath, compactPath, managePath, sourcePath, captureSourcesFound: sources.length, copiedText, uiState }));
   window.destroy();
   app.quit();
 }).catch((error) => {
