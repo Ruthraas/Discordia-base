@@ -1913,7 +1913,7 @@ function renderParticipants() {
 
 async function openCapturePicker() {
   if (!window.discordiaDesktop) {
-    showToast('A seleção de janelas funciona dentro do aplicativo Discordia para Windows.');
+    showToast('A seleção de janelas funciona dentro do aplicativo Screen Share para Windows.');
     return;
   }
   elements.sourceError.textContent = '';
@@ -2250,7 +2250,7 @@ async function exportDiagnostics() {
   if (!state.diagnostics || !window.discordiaDesktop?.saveFile) return;
   const result = await window.discordiaDesktop.saveFile({
     text: JSON.stringify(state.diagnostics, null, 2),
-    defaultName: `discordia-diagnostico-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
+    defaultName: `screen-share-diagnostico-${new Date().toISOString().replace(/[:.]/g, '-')}.json`,
     filters: [{ name: 'Diagnóstico JSON', extensions: ['json'] }]
   });
   if (result?.ok) showToast('Diagnóstico exportado.');

@@ -1,5 +1,9 @@
 # Revisão de conexão e grupos
 
+> Revisão feita para a **0.7.9**. O diagnóstico segue válido; correções
+> posteriores (recuperação WebRTC, teto de `RTCPeerConnection`, remoção do modo
+> antigo) estão em `docs/releases/`.
+
 ## Diagnóstico confirmado no código
 
 O aplicativo usa `firebase/database` e o endpoint

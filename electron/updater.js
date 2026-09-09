@@ -5,7 +5,7 @@ let mainWindow = null;
 let updateStatus = {
   state: 'idle',
   currentVersion: app.getVersion(),
-  message: 'Discordia está atualizado.'
+  message: 'Screen Share está atualizado.'
 };
 
 autoUpdater.autoDownload = false;
@@ -35,7 +35,7 @@ function initializeUpdater(window) {
   autoUpdater.on('update-not-available', () => sendStatus({
     state: 'idle',
     version: null,
-    message: 'Discordia está atualizado.'
+    message: 'Screen Share está atualizado.'
   }));
   autoUpdater.on('download-progress', (progress) => sendStatus({
     state: 'downloading',
@@ -70,7 +70,7 @@ function registerUpdaterIpc() {
 
 async function checkForUpdates() {
   if (!app.isPackaged) {
-    return sendStatus({ state: 'development', message: 'A verificação funciona no Discordia instalado.' });
+    return sendStatus({ state: 'development', message: 'A verificação funciona no Screen Share instalado.' });
   }
   try {
     await autoUpdater.checkForUpdates();

@@ -1,4 +1,4 @@
-# Screen Share sem Radmin — configuração do Firebase
+# Screen Share — configuração do Firebase
 
 ## Publicar regras do painel administrativo
 
@@ -13,7 +13,7 @@ A autenticação da CLI abre o navegador. Não coloque a senha da conta em arqui
 
 Este guia configura **contas por e-mail/senha, grupos, convites e sinalização** no Firebase. Áudio e vídeo seguem diretamente entre os computadores via WebRTC: não são gravados no banco nem enviados ao Firebase Storage.
 
-A tela de entrada tem o botão **CONTINUAR**, mas ele só funciona depois de você criar o projeto, publicar as regras e preencher a configuração abaixo. Não criei uma conta ou projeto externo em seu nome.
+A tela de entrada pede **e-mail e senha**, mas só funciona depois de você criar o projeto, publicar as regras e preencher a configuração abaixo. Não criei uma conta ou projeto externo em seu nome.
 
 ## 1. Crie um projeto gratuito
 
@@ -31,7 +31,7 @@ No Spark, exceder uma franquia pode interromper o serviço; não significa uso i
 3. Não é necessário ativar login por link, telefone/SMS, Google ou autenticação anônima.
 4. Em **Templates / Modelos**, você pode personalizar a mensagem de redefinição de senha.
 
-No modo Internet, o usuário informa **nome, e-mail e senha ao cadastrar** e **e-mail e senha ao entrar**. O botão **Esqueci minha senha** usa o e-mail informado. O SDK mantém a sessão e renova os tokens; a senha não é salva pelo Discordia. O e-mail não é publicado na lista de integrantes. [Guia oficial de autenticação](https://firebase.google.com/docs/auth/web/start).
+O usuário informa **nome, e-mail e senha ao cadastrar** e **e-mail e senha ao entrar**. O botão **Esqueci minha senha** usa o e-mail informado. O SDK mantém a sessão e renova os tokens; a senha não é salva pelo Screen Share. O e-mail não é publicado na lista de integrantes. [Guia oficial de autenticação](https://firebase.google.com/docs/auth/web/start).
 
 ## 3. Crie o Realtime Database
 
@@ -53,7 +53,7 @@ As regras negam acesso por padrão: integrantes leem apenas seus grupos; o propr
 ## 4. Registre um aplicativo Web
 
 1. Na engrenagem, abra **Configurações do projeto → Geral → Seus aplicativos**.
-2. Clique no ícone **Web (`</>`)** e dê o nome `Discordia Desktop`.
+2. Clique no ícone **Web (`</>`)** e dê o nome `Screen Share Desktop`.
 3. Não é necessário ativar Firebase Hosting.
 4. Copie os valores do objeto `firebaseConfig` apresentado.
 5. Abra [client/firebase-config.js](../client/firebase-config.js) e preencha:
@@ -83,7 +83,7 @@ npm.cmd start
 
 O comando compila automaticamente o pequeno pacote de Firebase usado pelo aplicativo.
 
-1. Clique em **CONTINUAR** e abra **CRIAR CONTA**; cadastre nome, e-mail e senha.
+1. Abra a aba **CRIAR CONTA** e cadastre nome, e-mail e senha.
 2. Crie um grupo e clique em **COPIAR CONVITE**.
 3. Seu amigo usa o mesmo aplicativo configurado, cria a própria conta e cola o convite em **Entrar em um grupo**.
 4. Um convite tem o formato `discordia://join?project=ID_DO_PROJETO&code=CODIGO`. O registro do protocolo no Windows é feito pelo instalador.

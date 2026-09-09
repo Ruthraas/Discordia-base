@@ -1,7 +1,16 @@
 # Presente de cortesia — Auditoria técnica
 
-**Screen Share (repo `Discordia`) · 08/09/2026, ~01h30**
-Branch: `fix/presenca-e-limpeza` (não mergeada, não pushed, sem bump de versão)
+> **DOCUMENTO HISTÓRICO — instantâneo de 08/09/2026, superado.**
+> As pendências abaixo já foram resolvidas: presença resiliente e tela cheia
+> (0.7.8), modularização de `firebase-client.js` em `internet-socket.cjs` /
+> `group-service.cjs` / `database-http.cjs` (0.7.9), recuperação WebRTC e teto de
+> `RTCPeerConnection` (0.7.10–0.7.11), remoção do modo antigo / T5c e redesenho do
+> login (0.8.0). O repositório foi renomeado para `Screen-Share`. Mantido apenas
+> como registro do diagnóstico original. Estado atual: `README.md` e
+> `docs/releases/`.
+
+**Screen Share · 08/09/2026, ~01h30**
+Branch: `fix/presenca-e-limpeza` (na época: não mergeada, não pushed)
 
 ---
 

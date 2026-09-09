@@ -158,7 +158,7 @@ app.whenReady().then(() => {
     return QRCode.toDataURL(text, { width: 260, margin: 1, color: { dark: '#111113', light: '#deded8' } });
   });
   ipcMain.handle('file:save', async (_event, payload = {}) => {
-    const defaultName = safeFileName(payload.defaultName || 'discordia-export');
+    const defaultName = safeFileName(payload.defaultName || 'screen-share-export');
     const result = await dialog.showSaveDialog(mainWindow, {
       defaultPath: path.join(app.getPath('downloads'), defaultName),
       filters: Array.isArray(payload.filters) ? payload.filters.slice(0, 4) : undefined
@@ -189,7 +189,7 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('recording:start', async (_event, name) => {
     const result = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: path.join(app.getPath('videos'), safeFileName(name || 'Discordia.webm')),
+      defaultPath: path.join(app.getPath('videos'), safeFileName(name || 'Screen Share.webm')),
       filters: [{ name: 'Vídeo WebM', extensions: ['webm'] }]
     });
     if (result.canceled) return null;
@@ -275,5 +275,5 @@ function receiveInviteUrl(url) {
 }
 
 function safeFileName(value) {
-  return String(value).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 120) || 'discordia-export';
+  return String(value).replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').slice(0, 120) || 'screen-share-export';
 }
