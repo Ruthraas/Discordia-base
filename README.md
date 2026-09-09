@@ -6,7 +6,7 @@ Aplicativo Windows minimalista para compartilhar uma janela ou a tela inteira em
 
 A versão atual é a `0.7.11`. Baixe `Screen-Share-Setup-0.7.11.exe` em:
 
-https://github.com/Ruthraas/Discordia/releases/latest
+https://github.com/Ruthraas/Screen-Share/releases/latest
 
 O instalador já contém tudo o que o usuário precisa. Não é necessário instalar Node.js nem configurar o projeto.
 
