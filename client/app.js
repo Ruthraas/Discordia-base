@@ -197,7 +197,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.8.0' }
+  updateStatus: { state: 'idle', currentVersion: '0.8.1' }
 };
 
 function showAuthCredentials() {
@@ -749,9 +749,7 @@ function connectSocket() {
         const peer = state.viewerConnections.get(participantId);
         if (peer?.connectionState !== 'connected') sendSocket({ type: 'watch-request', targetId: participantId });
       }
-      for (const [id, peer] of state.publisherConnections) {
-        if (['failed', 'disconnected'].includes(peer.connectionState)) restartPublisherConnection(id);
-      }
+      // Do not restart ICE on signaling reconnect during the diagnostic baseline.
     }
     synchronizeSession();
   });
@@ -959,9 +957,8 @@ async function handleSocketMessage(message) {
     return;
   }
   if (message.type === 'ice-restart' && state.localStream) {
-    const peer = state.publisherConnections.get(message.senderId);
-    if (message.connectionId && peer?.negotiationId !== message.connectionId) return;
-    await restartPublisherConnection(message.senderId);
+    // Diagnostic baseline: older clients must not restart this attempt either.
+    traceWebrtc('publisher', message.senderId, 'ice-restart-suppressed', { reason: 'diagnostic-baseline' });
     return;
   }
   if (message.type === 'offer' && state.watchingIds.has(message.senderId)) {
@@ -992,8 +989,11 @@ async function handleSocketMessage(message) {
       return;
     }
     traceWebrtc(role, message.senderId, 'remote-candidate', describeCandidate(message.candidate?.candidate));
-    if (connection.remoteDescription) await connection.addIceCandidate(message.candidate).catch((error) => traceWebrtc(role, message.senderId, 'remote-candidate-error', { message: String(error?.message || error).slice(0, 120) }));
-    else connection.queuedCandidates.push(message.candidate);
+    if (connection.remoteDescription) await addRemoteIceCandidate(connection, message.candidate);
+    else {
+      connection.queuedCandidates.push(message.candidate);
+      traceWebrtc(role, message.senderId, 'remote-candidate-queued', { reason: 'awaiting-remote-description' });
+    }
     return;
   }
   if (message.type === 'watch-unavailable') {
@@ -1071,6 +1071,35 @@ function describeCandidate(candidateSdp) {
 }
 // Pulls the nominated candidate pair from getStats: local type -> remote type,
 // relay protocol when a TURN server is in play, and the measured RTT.
+async function describeIcePairs(connection) {
+  try {
+    const reports = await connection.getStats();
+    const pairs = [];
+    const candidate = (id) => {
+      const report = reports.get(id) || {};
+      return { type: report.candidateType, protocol: report.protocol, relayProtocol: report.relayProtocol };
+    };
+    const selectedIds = new Set();
+    reports.forEach((report) => {
+      if (report.type === 'transport' && report.selectedCandidatePairId) selectedIds.add(report.selectedCandidatePairId);
+    });
+    reports.forEach((report) => {
+      if (report.type !== 'candidate-pair') return;
+      pairs.push({
+        id: report.id, state: report.state, nominated: Boolean(report.nominated), selected: selectedIds.has(report.id),
+        local: candidate(report.localCandidateId), remote: candidate(report.remoteCandidateId),
+        requestsSent: report.requestsSent, responsesReceived: report.responsesReceived,
+        requestsReceived: report.requestsReceived, responsesSent: report.responsesSent,
+        bytesSent: report.bytesSent, bytesReceived: report.bytesReceived,
+        rttMs: report.currentRoundTripTime == null ? null : Math.round(report.currentRoundTripTime * 1000)
+      });
+    });
+    return { ice: connection.iceConnectionState, pairs };
+  } catch (error) {
+    return { error: String(error?.message || error).slice(0, 160) };
+  }
+}
+
 async function describeSelectedPair(connection) {
   try {
     const reports = await connection.getStats();
@@ -1102,6 +1131,8 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
   connection.listenerController = new AbortController();
   const listenerOptions = { signal: connection.listenerController.signal };
   connection.negotiationId = negotiationId;
+  connection.diagnosticRole = role;
+  connection.diagnosticRemoteId = remoteId;
   const candidateKey = remoteId + ':' + role + ':' + (negotiationId || 'legacy');
   const legacyKey = remoteId + ':' + role + ':legacy';
   connection.queuedCandidates = state.pendingIceCandidates.get(candidateKey) || state.pendingIceCandidates.get(legacyKey) || [];
@@ -1115,6 +1146,15 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
     } else {
       traceWebrtc(role, remoteId, 'local-gathering-done', { state: connection.iceGatheringState });
     }
+  }, listenerOptions);
+  connection.addEventListener('icecandidateerror', (event) => {
+    traceWebrtc(role, remoteId, 'ice-candidate-error', {
+      errorCode: event.errorCode, errorText: event.errorText, url: event.url,
+      ice: connection.iceConnectionState, gathering: connection.iceGatheringState
+    });
+  }, listenerOptions);
+  connection.addEventListener('iceconnectionstatechange', () => {
+    describeIcePairs(connection).then((pairs) => traceWebrtc(role, remoteId, 'ice-pairs', pairs));
   }, listenerOptions);
   for (const stateEvent of ['iceconnectionstatechange', 'icegatheringstatechange', 'signalingstatechange']) {
     connection.addEventListener(stateEvent, () => traceWebrtc(role, remoteId, stateEvent, {
@@ -1137,46 +1177,19 @@ function makePeerConnection(remoteId, role, negotiationId = crypto.randomUUID())
       renderStreamGrid();
       return;
     }
-    if (!['failed', 'disconnected'].includes(connection.connectionState)) return;
-    schedulePeerRecovery(connection, remoteId, role);
+    // Observe native failure/recovery without initiating another negotiation.
   }, listenerOptions);
-  // A negotiation can stall without ever becoming 'failed'.
-  schedulePeerRecovery(connection, remoteId, role, 8_000);
+  traceWebrtc(role, remoteId, 'recovery-disabled', { reason: 'diagnostic-baseline' });
   return connection;
 }
 
-function schedulePeerRecovery(connection, remoteId, role, delay = 1_200) {
-  clearTimeout(connection.recoveryTimer);
-  connection.recoveryTimer = setTimeout(async () => {
-    const peers = role === 'viewer' ? state.viewerConnections : state.publisherConnections;
-    if (connection.disposed || peers.get(remoteId) !== connection || ['connected', 'closed'].includes(connection.connectionState)) return;
-    connection.recoveryTicks = (connection.recoveryTicks || 0) + 1;
-    if (connection.recoveryTicks > 5) {
-      if (role === 'viewer') {
-        stopWatchingParticipant(remoteId);
-        showToast('A rede não estabeleceu uma rota de vídeo. Tente novamente após verificar a conexão.');
-      } else {
-        sendSocket({ type: 'watch-unavailable', targetId: remoteId, connectionId: connection.negotiationId });
-        closeConnection(peers, remoteId);
-      }
-      return;
-    }
-    try {
-      if (state.socket?.readyState === WebSocket.OPEN) {
-        if (role === 'viewer' && state.watchingIds.has(remoteId)) {
-          sendSocket({ type: 'ice-restart', targetId: remoteId, connectionId: connection.negotiationId });
-        } else if (role === 'publisher') await restartPublisherConnection(remoteId);
-      }
-    } catch { /* Retry while this is still the active peer. */ }
-    if (peers.get(remoteId) === connection) schedulePeerRecovery(connection, remoteId, role, 5_000);
-  }, delay);
-}
-
+// Manual restart only during the diagnostic baseline; no automatic callers.
 function restartPublisherConnection(viewerId) {
   return peerLifecycle.run('publisher:' + viewerId, async () => {
     const connection = state.publisherConnections.get(viewerId);
     if (!connection || connection.disposed || !state.localStream) return;
-    if (connection.negotiating || Date.now() - (connection.lastRestart || 0) < 5000) return;
+    if (connection.negotiating || connection.signalingState !== 'stable' ||
+        Date.now() - (connection.lastRestart || 0) < 5000) return;
     if ((connection.recoveryAttempts || 0) >= 3) {
       sendSocket({ type: 'watch-unavailable', targetId: viewerId, connectionId: connection.negotiationId });
       closeConnection(state.publisherConnections, viewerId);
@@ -1186,14 +1199,7 @@ function restartPublisherConnection(viewerId) {
     connection.lastRestart = Date.now();
     connection.recoveryAttempts = (connection.recoveryAttempts || 0) + 1;
     try {
-      if (connection.signalingState !== 'stable') {
-        // Resend the unanswered offer instead of rolling it back while its
-        // answer is still travelling through the signaling service.
-        if (connection.signalingState === 'have-local-offer') {
-          sendSocket({ type: 'offer', targetId: viewerId, sdp: connection.localDescription, connectionId: connection.negotiationId });
-        }
-        return;
-      }
+      traceWebrtc('publisher', viewerId, 'ice-restart', { reason: 'manual', attempt: connection.recoveryAttempts });
       const offer = await connection.createOffer({ iceRestart: true });
       if (state.publisherConnections.get(viewerId) !== connection) return;
       await connection.setLocalDescription(offer);
@@ -1320,9 +1326,27 @@ function acceptOffer(broadcasterId, description, connectionId) {
   });
 }
 
+async function addRemoteIceCandidate(connection, candidate) {
+  const detail = {
+    ...describeCandidate(candidate?.candidate),
+    negotiationId: connection.negotiationId,
+    sdpMid: candidate?.sdpMid, sdpMLineIndex: candidate?.sdpMLineIndex,
+    signalingState: connection.signalingState,
+    hasRemoteDescription: Boolean(connection.remoteDescription)
+  };
+  try {
+    await connection.addIceCandidate(candidate);
+    traceWebrtc(connection.diagnosticRole, connection.diagnosticRemoteId, 'remote-candidate-added', detail);
+  } catch (error) {
+    traceWebrtc(connection.diagnosticRole, connection.diagnosticRemoteId, 'remote-candidate-error', {
+      ...detail, name: error?.name, message: String(error?.message || error).slice(0, 160)
+    });
+  }
+}
+
 async function flushIceCandidates(connection) {
   for (const candidate of connection.queuedCandidates.splice(0)) {
-    await connection.addIceCandidate(candidate).catch(() => {});
+    await addRemoteIceCandidate(connection, candidate);
   }
 }
 
@@ -2308,6 +2332,9 @@ async function runDiagnostics() {
     role: state.viewerConnections.has(participantId) ? 'viewer' : 'publisher',
     iceConnectionState: peer.iceConnectionState,
     connectionState: peer.connectionState,
+    signalingState: peer.signalingState,
+    iceGatheringState: peer.iceGatheringState,
+    candidatePairs: await describeIcePairs(peer),
     selectedPair: await describeSelectedPair(peer),
     ...await readPeerMetrics(peer).catch(() => ({}))
   })));
@@ -2321,6 +2348,7 @@ async function runDiagnostics() {
       : 'Sua Internet está respondendo. Inicie ou assista a uma transmissão para medir a conexão entre as telas.';
   state.diagnostics = {
     mode: 'internet',
+    automaticIceRecovery: false,
     signalingConnected: state.socket?.readyState === 1,
     iceServers: state.iceServers.map((server) => ({ urls: server.urls, hasCredential: Boolean(server.credential) })),
     serviceLatency, peers,
