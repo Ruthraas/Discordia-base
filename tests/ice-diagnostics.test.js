@@ -74,3 +74,17 @@ test('diagnostics retain failed pairs and STUN counters without requiring a sele
   assert.equal(result.pairs[0].responsesReceived, 0);
   assert.equal(result.pairs[0].remote.type, 'srflx');
 });
+
+test('watch-request retries preserve an existing ICE attempt beyond 60 seconds', () => {
+  const timers = [], stopped = [];
+  const context = vm.createContext({
+    state: { watchingIds: new Set(['remote']), streamStats: new Map(), viewerConnections: new Map([['remote', { iceConnectionState: 'checking' }]]) },
+    setTimeout: callback => { timers.push(callback); return callback; }, clearTimeout() {},
+    stopWatchingParticipant: id => stopped.push(id), showToast() {}, sendSocket() {}
+  });
+  const start = source.indexOf('const watchRequestTimers =');
+  vm.runInContext(source.slice(start, source.indexOf('function stopWatchingParticipant(', start)), context);
+  context.retryWatchRequest('remote');
+  for (let tick = 0; tick < 25 && timers.length; tick++) timers.shift()();
+  assert.deepEqual(stopped, []);
+});

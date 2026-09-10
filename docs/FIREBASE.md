@@ -2,7 +2,7 @@
 
 ## Publicar regras do painel administrativo
 
-O painel de acompanhamento da versão 0.8.1 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
+O painel de acompanhamento da versão 0.8.2 depende das regras presentes em `firebase/database.rules.json`. No computador do responsável pelo projeto, execute:
 
 ```powershell
 npx firebase-tools login
@@ -105,7 +105,7 @@ Para uma futura release no GitHub, a configuração pública precisa estar no c�
 
 ## 7. Limites e diferenças desta primeira versão online
 
-- **Sem retransmissor TURN pago:** usa STUN para tentar uma conexão direta. Certos roteadores, CGNAT e firewalls impedem essa conexão. Nesse caso, Firebase conectado não significa que o vídeo conseguirá passar — é preciso configurar um servidor TURN. [Limitação do WebRTC](https://webrtc.org/getting-started/turn-server).
+- **TURN configurado:** o aplicativo usa STUN e o ExpressTURN em UDP/TCP na porta 3478. A configura??o fica em `client/ice-config.js`, compartilhada pela inicializa??o e pela sincroniza??o da sess?o. O diagn?stico mostra a rota selecionada sem exportar usu?rio ou senha.
 - **Sem promessa de 1080p60:** o upload, o computador e a fonte de captura continuam limitando resolução e FPS. Cada espectador aumenta o upload de quem transmite.
 - **Administração:** o proprietário pode editar, apagar, remover/bloquear integrantes e renovar convites com validade. Delegação de administradores e limite de usos por convite ainda não estão disponíveis.
 - **Controle remoto:** indisponível nesta versão. Transmissão com áudio, multitelas, volume individual, anotações e gravação com autorização funcionam normalmente.

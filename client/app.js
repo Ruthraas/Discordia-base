@@ -11,11 +11,7 @@ const DEFAULT_THEME = { accent: '#9ec9ac', base: '#0d0d0f', panel: '#17191d', te
 // Remote screen control shipped only with the retired local-server mode. The
 // code path stays for a future revival; nothing enables it in the current build.
 const REMOTE_CONTROL_ENABLED = false;
-const DEFAULT_ICE_SERVERS = [
-  { urls: 'stun:stun.cloudflare.com:3478' },
-  { urls: 'stun:stun.l.google.com:19302' },
-  { urls: 'stun:stun1.l.google.com:19302' }
-];
+const DEFAULT_ICE_SERVERS = window.ScreenShareIce.getIceServers();
 
 const elements = {
   splashView: document.querySelector('#splash-view'),
@@ -197,7 +193,7 @@ const state = {
   effectiveQualityLabel: '',
   pendingProfilePhoto: null,
   sessionLogged: false,
-  updateStatus: { state: 'idle', currentVersion: '0.8.1' }
+  updateStatus: { state: 'idle', currentVersion: '0.8.2' }
 };
 
 function showAuthCredentials() {
@@ -1404,12 +1400,15 @@ function retryWatchRequest(id, attempt = 0) {
     watchRequestTimers.delete(id);
     if (!state.watchingIds.has(id) || state.streamStats.get(id)?.videoBytes > 0) return;
     const peer = state.viewerConnections.get(id);
-    if ((!peer && attempt >= 4) || attempt >= 14) {
+    // This timer only retries missing offers. Once a peer exists, let ICE
+    // finish naturally and retain its stats even if no video is received.
+    if (peer) return;
+    if (attempt >= 4) {
       stopWatchingParticipant(id);
       showToast(peer ? 'Nenhum vídeo recebido. Verifique a rede dos dois participantes; esta rota pode exigir TURN. Tente assistir novamente.' : 'A transmissão não respondeu. Clique em assistir para tentar novamente.');
       return;
     }
-    if (!peer) sendSocket({ type: 'watch-request', targetId: id });
+    sendSocket({ type: 'watch-request', targetId: id });
     retryWatchRequest(id, attempt + 1);
   }, 3000);
   watchRequestTimers.set(id, timer);

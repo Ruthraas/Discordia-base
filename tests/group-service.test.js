@@ -20,6 +20,16 @@ function fixture(me = 'owner') {
   return { ...service, changes, data };
 }
 
+test('session refresh preserves the configured TURN transports and credentials', async () => {
+  const { iceServers } = await fixture().request('/api/session');
+  const relay = iceServers.find(server => Array.isArray(server.urls) && server.urls.some(url => url.startsWith('turn:')));
+  assert.ok(relay);
+  assert.ok(relay.urls.includes('turn:free.expressturn.com:3478?transport=udp'));
+  assert.ok(relay.urls.includes('turn:free.expressturn.com:3478?transport=tcp'));
+  assert.ok(typeof relay.username === 'string' && relay.username.length > 0);
+  assert.ok(typeof relay.credential === 'string' && relay.credential.length > 0);
+});
+
 test('editar grupo funciona sem conexão em tempo real', async () => {
   const f = fixture();
   const result = await f.request('/api/groups/g', { method: 'PATCH', body: '{"name":"Novo nome"}' });

@@ -1,4 +1,5 @@
 // Group operations use bounded HTTPS requests; never depend on a live socket.
+const { getIceServers } = require('./ice-config.js');
 // Injected dependencies keep authorization and failure paths testable without production data.
 function createGroupService({ uid, user, read, write, restRead = read, restUpdate, code,
   normalizeInviteCode, randomUUID = () => crypto.randomUUID() }) {
@@ -48,11 +49,7 @@ async function request(path, options = {}) {
     user: user(),
     token: 'firebase',
     groups: await groups(),
-    iceServers: [
-      { urls: 'stun:stun.cloudflare.com:3478' },
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' }
-    ]
+    iceServers: getIceServers()
   };
   if (path === '/api/groups' && method === 'GET') return { groups: await groups() };
   const match = path.match(/^\/api\/groups\/([^/]+)(?:\/(invite|members|leave)(?:\/([^/]+))?)?$/);

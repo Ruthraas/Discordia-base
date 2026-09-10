@@ -4,7 +4,7 @@ Aplicativo Windows minimalista para compartilhar uma janela ou a tela inteira em
 
 ## Baixar
 
-A versão atual é a `0.8.1`. Baixe `Screen-Share-Setup-0.8.1.exe` em:
+A versão atual é a `0.8.2`. Baixe `Screen-Share-Setup-0.8.2.exe` em:
 
 https://github.com/Ruthraas/Screen-Share/releases/latest
 
@@ -39,6 +39,6 @@ npm start
 
 Configuração do serviço de contas: [docs/FIREBASE.md](docs/FIREBASE.md).
 
-Notas da versão: [docs/releases/0.8.1.md](docs/releases/0.8.1.md).
+Notas da versão: [docs/releases/0.8.2.md](docs/releases/0.8.2.md).
 
 Plano futuro (não implementado) de mover o banco para São Paulo: [docs/FIRESTORE-BRASIL.md](docs/FIRESTORE-BRASIL.md).
