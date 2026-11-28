@@ -1,50 +1,94 @@
-name: Publicar Screen Share
+name: Testar e empacotar Screen Share
 
 on:
+  pull_request:
+    branches: [main]
   push:
-    tags:
-      - "v*"
+    branches: [main]
+    tags: ["v*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows-release:
-    runs-on: windows-latest
+  build:
+    name: Testar e empacotar (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            runner: windows-latest
+            webrtc: npm run test:webrtc
+            package: npm run dist
+            assets: |
+              release/*.exe
+              release/*.exe.blockmap
+              release/latest.yml
+          - platform: linux
+            runner: ubuntu-latest
+            webrtc: xvfb-run --auto-servernum npm run test:webrtc -- --no-sandbox
+            package: npm run dist:linux
+            assets: |
+              release/*.AppImage
+              release/latest-linux.yml
     steps:
-      - name: Baixar o código
-        uses: actions/checkout@v4
-
-      - name: Preparar Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Testar vídeo e recuperação WebRTC
+        run: ${{ matrix.webrtc }}
+      - name: Gerar pacote
+        run: ${{ matrix.package }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screen-share-${{ matrix.platform }}
+          path: ${{ matrix.assets }}
+          if-no-files-found: error
 
-      - name: Instalar dependências
-        run: npm ci
-
-      - name: Testar servidor e permissões
-        run: npm test
-
-      - name: Verificar vídeo e recuperação WebRTC entre dois clientes
-        run: npm run test:webrtc
-
-      - name: Gerar instalador e metadados de atualização
-        run: npm run dist
-
-      - name: Criar GitHub Release
-        shell: pwsh
+  release:
+    name: Publicar release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: screen-share-*
+          path: release
+          merge-multiple: true
+      - name: Publicar pacotes e metadados
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'A tag não corresponde à versão do pacote.' }
-          $assets = @("release/Screen-Share-Setup-$version.exe", "release/Screen-Share-Setup-$version.exe.blockmap", "release/latest.yml")
-          foreach ($asset in $assets) { if (-not (Test-Path -LiteralPath $asset)) { throw "Arquivo ausente: $asset" } }
-          $notes = "docs/releases/$version.md"
-          if (Test-Path -LiteralPath $notes) {
-            gh release create $env:GITHUB_REF_NAME @assets --title "Screen Share $env:GITHUB_REF_NAME" --notes-file $notes --latest
-          } else {
-            gh release create $env:GITHUB_REF_NAME @assets --title "Screen Share $env:GITHUB_REF_NAME" --generate-notes --latest
-          }
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo 'A tag não corresponde à versão do pacote.' >&2
+            exit 1
+          fi
+          assets=(
+            "release/Screen-Share-Setup-$version.exe"
+            "release/Screen-Share-Setup-$version.exe.blockmap"
+            "release/latest.yml"
+            "release/Screen-Share-$version-x86_64.AppImage"
+            "release/latest-linux.yml"
+          )
+          for asset in "${assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "Arquivo ausente ou vazio: $asset" >&2
+              exit 1
+            fi
+          done
+          notes=(--generate-notes)
+          if [[ -f "docs/releases/$version.md" ]]; then
+            notes=(--notes-file "docs/releases/$version.md")
+          fi
+          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --title "Screen Share $GITHUB_REF_NAME" "${notes[@]}" --latest

@@ -19,6 +19,7 @@ const files = [
   ['README.md', [
     [/A versão atual é a `[\d.]+`/g, `A versão atual é a \`${version}\``],
     [/Screen-Share-Setup-[\d.]+\.exe/g, `Screen-Share-Setup-${version}.exe`],
+    [/Screen-Share-[\d.]+-x86_64\.AppImage/g, `Screen-Share-${version}-x86_64.AppImage`],
     [/docs\/releases\/[\d.]+\.md/g, `docs/releases/${version}.md`]
   ]],
   ['docs/FIREBASE.md', [

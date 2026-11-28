@@ -6,10 +6,10 @@
   "author": "Screen Share",
   "license": "UNLICENSED",
   "private": true,
-  "homepage": "https://github.com/Ruthraas/Screen-Share",
+  "homepage": "https://github.com/Ruthraas/Discordia-base",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Ruthraas/Screen-Share.git"
+    "url": "https://github.com/Ruthraas/Discordia-base.git"
   },
   "scripts": {
     "build:firebase": "node scripts/build-firebase.js",
@@ -27,7 +27,9 @@
     "test:webrtc": "electron tests/webrtc-smoke.js",
     "icon": "node scripts/generate-icon.js",
     "dist": "electron-builder --win nsis --publish never",
-    "release": "electron-builder --win nsis --publish always"
+    "release": "electron-builder --win nsis --publish always",
+    "predist:linux": "npm run build:firebase",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
@@ -62,6 +64,7 @@
     "files": [
       "electron/**/*",
       "client/**/*",
+      "build/icon.png",
       "!client/firebase-client.js",
       "package.json"
     ],
@@ -69,7 +72,7 @@
       {
         "provider": "github",
         "owner": "Ruthraas",
-        "repo": "Screen-Share",
+        "repo": "Discordia-base",
         "releaseType": "release"
       }
     ],
@@ -91,6 +94,13 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Screen Share"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Network",
+      "executableName": "screen-share",
+      "target": "AppImage",
+      "artifactName": "Screen-Share-${version}-${arch}.${ext}"
     }
   }
 }

@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('discordiaDesktop', {
+  usesSystemCapturePicker: () => ipcRenderer.invoke('capture:uses-system-picker'),
   listCaptureSources: () => ipcRenderer.invoke('capture:list-sources'),
   selectCaptureSource: (sourceId, includeAudio = false) => ipcRenderer.invoke('capture:select-source', sourceId, includeAudio),
   copyText: (value) => ipcRenderer.invoke('clipboard:write-text', value),
