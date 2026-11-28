@@ -7,6 +7,8 @@ const { RecordingFiles } = require('./recordings');
 const { pathToFileURL } = require('node:url');
 const { initializeUpdater, registerUpdaterIpc } = require('./updater');
 
+const useSystemCapturePicker = process.platform === 'linux' &&
+  (process.env.XDG_SESSION_TYPE === 'wayland' || Boolean(process.env.WAYLAND_DISPLAY));
 let mainWindow;
 let selectedCaptureSourceId = null;
 let selectedCaptureDisplayId = null;
@@ -98,9 +100,17 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
     callback(webContents === mainWindow?.webContents && ['media', 'display-capture', 'notifications'].includes(permission));
   });
-  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    if (!request.frame || request.frame !== mainWindow?.webContents.mainFrame || request.frame.url !== applicationUrl) {
+      callback({});
+      return;
+    }
     try {
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'] });
+      if (useSystemCapturePicker) {
+        callback(sources.length === 1 ? { video: sources[0] } : {});
+        return;
+      }
       const selected = sources.find((source) => source.id === selectedCaptureSourceId);
       callback(selected
         ? { video: selected, ...(selectedCaptureAudio && process.platform === 'win32' ? { audio: 'loopback' } : {}) }
@@ -110,7 +120,10 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle('capture:uses-system-picker', () => useSystemCapturePicker);
+
   ipcMain.handle('capture:list-sources', async () => {
+    if (useSystemCapturePicker) return [];
     const sources = await desktopCapturer.getSources({
       types: ['screen', 'window'],
       thumbnailSize: { width: 320, height: 180 },

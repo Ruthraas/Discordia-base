@@ -2010,7 +2010,7 @@ function renderParticipants() {
 
 async function openCapturePicker() {
   if (!window.discordiaDesktop) {
-    showToast('A seleção de janelas funciona dentro do aplicativo Screen Share para Windows.');
+    showToast('A seleção de janelas funciona dentro do aplicativo Screen Share para desktop.');
     return;
   }
   elements.sourceError.textContent = '';
@@ -2020,6 +2020,12 @@ async function openCapturePicker() {
   elements.sourceGrid.innerHTML = '<div class="source-empty">Carregando telas e janelas…</div>';
   openModal(elements.sourceModal);
   try {
+    if (await window.discordiaDesktop.usesSystemCapturePicker()) {
+      elements.sourceModal.querySelector('.source-tabs').classList.add('hidden');
+      elements.sourceGrid.textContent = 'O sistema vai pedir que você escolha uma tela ou janela.';
+      selectCaptureSource({ id: null, name: 'Seletor do sistema' });
+      return;
+    }
     state.captureSources = await window.discordiaDesktop.listCaptureSources();
     renderCaptureSources();
   } catch (error) {
@@ -2079,7 +2085,7 @@ function selectQuality(quality) {
 async function startSharing(source) {
   elements.sourceError.textContent = '';
   const preset = QUALITY_PRESETS[state.selectedQuality];
-  const wantsAudio = elements.shareAudio.checked;
+  const wantsAudio = !elements.shareAudio.disabled && elements.shareAudio.checked;
   let stream;
   try {
     await window.discordiaDesktop.selectCaptureSource(source.id, wantsAudio);
@@ -2101,8 +2107,9 @@ async function startSharing(source) {
     track.contentHint = 'detail';
     track.addEventListener('ended', () => stopSharing(), { once: true });
     state.localStream = stream;
-    state.selectedSourceName = source.name;
-    state.selectedSourceKind = source.kind;
+    const displaySurface = track.getSettings().displaySurface;
+    state.selectedSourceKind = source.kind || (displaySurface === 'monitor' ? 'screen' : displaySurface);
+    state.selectedSourceName = source.id ? source.name : (displaySurface === 'window' ? 'janela' : 'tela');
     state.sharingAudio = stream.getAudioTracks().length > 0;
     state.effectiveQualityLabel = preset.label;
     if (wantsAudio && !state.sharingAudio) showToast('A fonte foi iniciada sem áudio. Tente compartilhar a tela inteira ou confira o áudio do Windows.');

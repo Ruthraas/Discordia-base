@@ -27,7 +27,9 @@
     "test:webrtc": "electron tests/webrtc-smoke.js",
     "icon": "node scripts/generate-icon.js",
     "dist": "electron-builder --win nsis --publish never",
-    "release": "electron-builder --win nsis --publish always"
+    "release": "electron-builder --win nsis --publish always",
+    "predist:linux": "npm run build:firebase",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",
@@ -62,6 +64,7 @@
     "files": [
       "electron/**/*",
       "client/**/*",
+      "build/icon.png",
       "!client/firebase-client.js",
       "package.json"
     ],
@@ -91,6 +94,13 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Screen Share"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Network",
+      "executableName": "screen-share",
+      "target": "AppImage",
+      "artifactName": "Screen-Share-${version}-${arch}.${ext}"
     }
   }
 }
