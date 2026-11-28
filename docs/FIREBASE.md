@@ -99,13 +99,13 @@ Depois de preencher a configuração e publicar as regras:
 npm.cmd run dist
 ```
 
-Envie o instalador gerado na pasta `release`. Todos precisam usar um instalador configurado para **o mesmo projeto Firebase**. Não precisam instalar Node.js ou configurar o Firebase individualmente.
+No Linux, execute `npm run dist:linux` para gerar o AppImage. Os pacotes ficam em `release/`. Todos precisam usar um instalador configurado para **o mesmo projeto Firebase**. Não precisam instalar Node.js ou configurar o Firebase individualmente.
 
 Para uma futura release no GitHub, a configuração pública precisa estar no código utilizado pela automação. Este guia não publica uma release nem cria serviços pagos.
 
 ## 7. Limites e diferenças desta primeira versão online
 
-- **TURN configurado:** o aplicativo usa STUN e o ExpressTURN em UDP/TCP na porta 3478. A configura??o fica em `client/ice-config.js`, compartilhada pela inicializa??o e pela sincroniza??o da sess?o. O diagn?stico mostra a rota selecionada sem exportar usu?rio ou senha.
+- **TURN configurado:** o aplicativo usa STUN e o ExpressTURN em UDP/TCP na porta 3478. A configuração fica em `client/ice-config.js`, compartilhada pela inicialização e pela sincronização da sessão. O diagnóstico mostra a rota selecionada sem exportar usuário ou senha.
 - **Sem promessa de 1080p60:** o upload, o computador e a fonte de captura continuam limitando resolução e FPS. Cada espectador aumenta o upload de quem transmite.
 - **Administração:** o proprietário pode editar, apagar, remover/bloquear integrantes e renovar convites com validade. Delegação de administradores e limite de usos por convite ainda não estão disponíveis.
 - **Controle remoto:** indisponível nesta versão. Transmissão com áudio, multitelas, volume individual, anotações e gravação com autorização funcionam normalmente.
