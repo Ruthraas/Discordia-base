@@ -28,7 +28,7 @@ jobs:
               release/latest.yml
           - platform: linux
             runner: ubuntu-latest
-            webrtc: xvfb-run --auto-servernum npm run test:webrtc
+            webrtc: xvfb-run --auto-servernum npm run test:webrtc -- --no-sandbox
             package: npm run dist:linux
             assets: |
               release/*.AppImage
